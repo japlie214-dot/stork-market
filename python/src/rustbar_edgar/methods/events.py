@@ -3,10 +3,11 @@ offers and SEC correspondence."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from rustbar_edgar import cache, filings as provenance
-from rustbar_edgar.clean import amendments, names, values
+from rustbar_edgar.clean import amendments, headings, names, values
 from rustbar_edgar.context import Context
 from rustbar_edgar.dataset import Column, Dataset, datasets
 from rustbar_edgar.methods import _docs
@@ -111,8 +112,90 @@ def events(ctx: Context, company: str, start_date: str | None, end_date: str | N
 # --- earnings --------------------------------------------------------------
 
 
+def _is_percent(heading: str | None, shown: list[str], column: int) -> bool:
+    """Whether a cell is a percentage. "Change" alone may also head a change in dollars,
+    as ExxonMobil's: that one is the difference of two other cells of its row."""
+    if "%" in shown[column] or re.search(r"\b(?:pts?|ppts?|points?)\b", shown[column], re.I):
+        return True
+    if "$" in shown[column]:
+        return False
+    # The words nearest the figure say it: "% Change", but not "Change - $".
+    nearest = (heading or "").rpartition(" - ")[2].lower()
+    if "%" in nearest or "percent" in nearest:
+        return True
+    if "$" in nearest or "amount" in nearest:
+        return False
+    if re.search(r"%|\bpercent", heading or "", re.I):
+        return True
+    if "change" not in nearest:
+        return False
+    number = values.parse_number(shown[column])
+    others = [n for i, text in enumerate(shown)
+              if i != column and (n := values.parse_number(text.replace("%", ""))) is not None]
+    return number is None or not any(
+        abs(abs(a - b) - abs(number)) <= 1.5e-9 + 1.01 * (abs(number) >= 100)
+        for i, a in enumerate(others) for b in others[i + 1:])
+
+
+_PER_SHARE = re.compile(r"\bper\b.{0,60}\bshares?\b|\bEPS\b|/share", re.I)
+
+_SHARE_COUNT = re.compile(r"shares? used|(?:weighted|average|diluted|basic).{0,40}\bshares\b(?! ?\()", re.I)
+
+
+def _release_rows(table: Any, lines: headings.Table, same: dict[int, int]) -> list[list[Any]]:
+    """The figures of one table of a release, each under the words that stand over it."""
+    from edgar.earnings import _classify_row_type
+
+    # Cents in a table of whole millions are dollars a share.
+    texts = [f.text for _, figures in lines for f in figures if f.number]
+    rates = bool(re.match(r"\s*(?:percent(?:age)?|%)\s+change", table.title or "", re.I))
+    whole = table.scale.value > 1 and sum("." not in t for t in texts) > len(texts) / 2
+    rows = []
+    for position, (label, figures) in enumerate(lines):
+        label = values.clean_label(label)
+        at = same.get(position)
+        if at is None:
+            kind = _classify_row_type(label or "")
+        else:
+            kind = table.get_row_type(str(table.dataframe.index[at]), at)
+        shown = [f.text for f in figures]
+        cells = []
+        for column, figure in enumerate(figures):
+            if figure.number is None:
+                continue
+            number, unit = figure.number, kind.name.lower()
+            cents = bool(re.search(r"\.\d\d(?!\d)", figure.text))
+            if re.search(r"\bbps\b|basis points?", figure.text, re.I):
+                number, unit = number / 10_000, "percentage"
+            elif _is_percent(figure.heading, shown, column) or (rates and "$" not in figure.text):
+                number, unit = number / 100, "percentage"
+            elif _SHARE_COUNT.search(label or ""):
+                unit = "shares"
+            elif unit == "percentage":
+                # Caterpillar shows the profit and the tax beside the rate they make.
+                if abs(number) > 100 or any("%" in text for text in shown):
+                    unit = "amount"
+                else:
+                    number /= 100
+            elif _PER_SHARE.search(figure.heading or "") or (cents and whole):
+                unit = "per_share"
+            elif unit == "per_share" and not cents and (
+                    "amount" in (figure.heading or "").lower() or not _PER_SHARE.search(label or "")):
+                unit = "amount"
+            if unit == "amount":
+                number = round(number * table.scale.value, 4)
+            cells.append([figure.heading, number, unit])
+        if label and cells:
+            rows.append([label, cells])
+    return rows
+
+
 def parse_release(filing: Any) -> dict[str, Any]:
-    """The tables of a filing's EX-99 release, amounts scaled to whole units."""
+    """The tables of a filing's EX-99 release, amounts scaled to whole units.
+
+    edgartools says which tables hold results, in what units and what kind each line
+    is; the figures and the headings over them are read from the cells themselves.
+    """
     from edgar.earnings import EarningsRelease
 
     exhibits = [a for a in filing.attachments
@@ -121,35 +204,31 @@ def parse_release(filing: Any) -> dict[str, Any]:
     if not exhibits:
         return {"document": None, "tables": []}
     exhibits.sort(key=lambda a: str(a.document_type))
-    release = EarningsRelease(exhibits[0])
-    tables = []
+    return values.jsonable({"document": exhibits[0].document,
+                            "tables": release_tables(EarningsRelease(exhibits[0]), exhibits[0].content)})
+
+
+def release_tables(release: Any, html: str | bytes | None) -> list[dict[str, Any]]:
+    if isinstance(html, bytes):
+        html = html.decode("utf-8", "ignore")
+    printed = headings.every_table(html) if html and html.strip() else []
+    tables: list[dict[str, Any]] = []
+    after, taken = 0, set()
     for table in release.financial_tables:
-        raw, scaled = table.dataframe, table.scaled_dataframe
-        rows = []
-        for position in range(len(raw.index)):
-            label = values.clean_label(raw.index[position])
-            kind = table.get_row_type(str(raw.index[position]), position).name.lower()
-            cells = []
-            for column in range(len(raw.columns)):
-                number = values.parse_number(scaled.iloc[position, column])
-                if number is None:
-                    continue
-                heading = values.clean_text(raw.columns[column])
-                change = bool(heading and ("%" in heading or "change" in heading.lower()))
-                unit_kind = "percentage" if change else kind
-                if unit_kind == "percentage":
-                    number = number / 100
-                elif unit_kind == "amount":
-                    number = round(number, 4)
-                cells.append([heading, number, unit_kind])
-            if label and cells:
-                rows.append([label, cells])
-        if rows:
+        frame = table.dataframe
+        rows = [[n for text in frame.iloc[i] if (n := values.parse_number(str(text).replace("%", "")))
+                 is not None] for i in range(len(frame.index))]
+        at, same = headings.match(rows, printed, after)
+        if at is None or at in taken:
+            continue
+        after = at
+        taken.add(at)
+        if found := _release_rows(table, printed[at], same):
             tables.append({"title": values.clean_text(table.title),
                            "statement": table.statement_type.value,
                            "currency": table.currency,
-                           "scale": table.scale.value, "rows": rows})
-    return values.jsonable({"document": exhibits[0].document, "tables": tables})
+                           "scale": table.scale.value, "rows": found})
+    return tables
 
 
 @method(
@@ -183,7 +262,7 @@ def earnings(ctx: Context, company: str, limit: int) -> dict[str, object]:
     )
     if not chosen:
         releases.warn("No 8-K with item 2.02 (results of operations) was found.")
-    for filing, doc in _docs.read_each(ctx, chosen, "release", parse_release, releases):
+    for filing, doc in _docs.read_each(ctx, chosen, "release-3", parse_release, releases):
         releases.add_row(
             filing.accession_no,
             {"filed": filing.filing_date, "form": filing.form, "exhibit": doc["document"],

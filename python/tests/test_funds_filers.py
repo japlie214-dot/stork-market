@@ -56,6 +56,22 @@ def no_secrets(result):
                          for c in t["columns"]]
 
 
+def test_an_etfs_ticker_is_the_fund_not_its_trust(monkeypatch):
+    """SCHG once answered with whichever Schwab fund had filed last."""
+    import edgar.funds
+    from edgar.funds import core
+
+    own, sister = Filing("NPORT-P"), Filing("NPORT-P")
+    series = SimpleNamespace(get_filings=lambda form: [own])
+    monkeypatch.setattr(core, "is_fund_class_ticker", lambda t: t == "SCHG")
+    monkeypatch.setattr(edgar.funds, "find_fund", lambda t: SimpleNamespace(series=series))
+    trust = SimpleNamespace(get_filings=lambda form: [sister])
+    monkeypatch.setattr(objects.companies, "resolve", lambda t: trust)
+    assert objects.find_filing("schg", None, ["NPORT-P"]) is own
+    assert objects.find_filing("NVDA", None, ["NPORT-P"]) is sister
+    assert objects.find_filing("1454889", None, ["NPORT-P"]) is sister
+
+
 @pytest.mark.parametrize("name", ["NPORT.Dupree.xml", "NPORT.AdvancedSeries.xml"])
 def test_fund_holdings(run, filed, name):
     filed(Filing("NPORT-P", read(RECORDED / "data" / name)))
@@ -134,6 +150,21 @@ def test_fund_report(run, filed, monkeypatch):
     result = run("fund_report", company="36405")
     assert rows(table(result, "share_classes"))[0]["expense_ratio"] == 0.0014
     assert rows(table(result, "top_holdings"))[0]["of_net_assets"] == 0.07
+
+
+def test_a_report_on_many_funds_shows_the_one_asked_for(run, filed, monkeypatch):
+    from edgar.funds.ncsr import FundShareholderReport, ShareClassInfo
+
+    classes = [ShareClassInfo(class_name=n, class_ticker=t, expense_ratio_pct=Decimal(r))
+               for n, t, r in (("Dividend ETF", "SCHY", "0.0008"), ("Growth ETF", "SCHG", "0.0004"))]
+    report = FundShareholderReport(fund_name="Dividend ETF", report_type="Annual",
+                                   portfolio_turnover=Decimal("0.29"), share_classes=classes)
+    monkeypatch.setattr(FundShareholderReport, "from_filing", classmethod(lambda c, f: report))
+    filed(Filing("N-CSR"))
+    result = run("fund_report", company="schg")
+    fund = rows(table(result, "fund"))[0]
+    assert (fund["fund"], fund["portfolio_turnover"]) == ("Growth ETF", None)
+    assert [r["expense_ratio"] for r in rows(table(result, "share_classes"))] == [0.0004]
 
 
 @pytest.mark.parametrize("name", ["2023q1-1496608.html", "2025q3-845376.html"])

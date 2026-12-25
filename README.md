@@ -14,6 +14,8 @@ It is a port of [OpenBar](https://github.com/margbug01/OpenBar) (Go, MIT) with E
 - Pine Script indicators and strategies, with an editor
 - Company pages: statements, ratios and a comparison of several companies. Point at a figure to see the
   filing it is from, what it was before a restatement, or why it is blank
+- The notes to a company's statements, with their tables, to read and search
+- What analysts expect of a US stock, from Yahoo Finance: price targets, ratings, and how forecasts moved
 - Paper trading, by hand or by a strategy
 - A local API and MCP server, for scripts and AI tools
 
@@ -21,8 +23,8 @@ It is a port of [OpenBar](https://github.com/margbug01/OpenBar) (Go, MIT) with E
 
 - **No trading on real accounts.** The exchange code is in `crates/trading`, but nothing in the app
   connects to it, and a test keeps it so. It has known faults: do not use it for real orders.
-- Insider trades, fund holdings, 8-Ks and other pages that need documents from sec.gov have been tested
-  on recorded filings only.
+- Statements and notes were compared with the filings themselves for 44 companies, 17 of them foreign.
+  Figures of earnings releases are read from the page's layout: check them before relying on one.
 - Built and used on Windows only. macOS and Linux have never been tried.
 
 ## Run

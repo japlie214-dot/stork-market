@@ -19,6 +19,35 @@ _CURSOR = Param("cursor", description="'next' from the previous page")
 _LIMIT = Param("limit", "int", default=500, minimum=1, maximum=5000)
 
 
+def one_row_each(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Investments without the totals of an issuer that stand among them.
+
+    Ares tags "Ivy Hill | Affiliated Issuer" beside "Ivy Hill | Member interest | Affiliated
+    Issuer" and the rest of what it holds of Ivy Hill: added up, that is Ivy Hill twice.
+    """
+    def parts(row: dict[str, Any]) -> list[str]:
+        found = [p.strip() for p in str(row.get("identifier") or "").split("|")]
+        return [p for p in found if p and not p.lower().endswith(("affiliated issuer", "affiliate issuer",
+                                                                 "controlled affiliate company"))]
+
+    split = {parts(r)[0] for r in rows if len(parts(r)) > 1}
+    # One of Ares' has a comma for the bar: "Visual Edge, LLC, First lien loan 2".
+    sold = [parts(r)[0] for r in rows
+            if len(parts(r)) == 1 and r.get("investment_type") not in (None, "", "Unclassified")]
+    split |= {n for r in rows if r.get("investment_type") == "Unclassified" and len(parts(r)) == 1
+              and any(other.startswith(f"{(n := parts(r)[0])}, ") for other in sold)}
+    out = []
+    for row in rows:
+        names = parts(row)
+        if len(names) == 1 and names[0] in split:
+            continue
+        if len(names) > 1:
+            # edgartools looks for the kind of loan inside the name, too.
+            row = {**row, "company_name": names[0], "investment_type": names[1]}
+        out.append(row)
+    return out
+
+
 @method("bdc", title="Business development companies", forms=[], params=[
     _COMPANY, _FILING,
     Param("form", default="10-Q", choices=("10-Q", "10-K"), description="report to read"),
@@ -50,7 +79,7 @@ def bdc(ctx: Context, company: str | None, accession: str | None, form: str,
     about = {"entity": objects.owner(filing), "source": source}
     fields = ("company_name investment_type industry fair_value cost principal_amount shares "
               "interest_rate pik_rate spread percent_of_net_assets identifier").split()
-    every = [{k: getattr(item, k) for k in fields} for item in found]
+    every = one_row_each([{k: getattr(item, k) for k in fields} for item in found])
     page, following = objects.paged(every, cursor, limit)
     name = about["entity"]["name"]
     # edgartools gives rates and shares of net assets as fractions.

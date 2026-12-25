@@ -4,6 +4,7 @@
 pub mod agent_api;
 pub mod agent_edgar;
 pub mod alerts;
+pub mod analysts;
 pub mod app;
 pub mod app_lists;
 pub mod ashare_source;

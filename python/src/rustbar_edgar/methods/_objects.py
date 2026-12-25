@@ -24,10 +24,25 @@ _SECRET = re.compile(r"(^|_)(ccc|password|passphrase)($|_)")
 #: Back references and caches, not data.
 _SKIP = {"filing", "fund_company", "header_obj", "logger"}
 _FUND_ID = re.compile(r"^(S\d{9}|C\d{9}|[A-Z]{4}X)$")
+_TICKER = re.compile(r"^[A-Z]{1,5}$")
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$|^\d{2}[-/]\d{2}[-/]\d{4}$")
 
 
 # --- finding the filing ----------------------------------------------------
+
+
+def is_fund(wanted: str) -> bool:
+    """Whether this names one fund: a series, a class, or the ticker of either.
+
+    An ETF's ticker looks like any other, so SEC's list of funds is asked. Taken
+    for a company, SCHG would be all of Schwab's trust, and its newest report
+    that of whichever sister fund filed last.
+    """
+    if _FUND_ID.match(wanted):
+        return True
+    from edgar.funds.core import is_fund_class_ticker
+
+    return bool(_TICKER.match(wanted)) and is_fund_class_ticker(wanted)
 
 
 def find_filing(company: str | None, accession: str | None, forms: list[str]) -> Any:
@@ -40,7 +55,7 @@ def find_filing(company: str | None, accession: str | None, forms: list[str]) ->
     if not company:
         raise bad_request("name a company or an accession number")
     wanted = company.strip().upper()
-    if _FUND_ID.match(wanted):
+    if is_fund(wanted):
         from edgar.funds import find_fund
 
         found = find_fund(wanted)

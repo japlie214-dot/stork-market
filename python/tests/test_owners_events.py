@@ -104,7 +104,7 @@ def test_13g_and_13d(run, listed):
     g = read("tests/data/beneficial_ownership/schedule13g.xml")
     listed(Fake(2, "SCHEDULE 13G/A", "2025-12-05", g.replace(">5.1<", ">6.2<")),
            Fake(1, "SCHEDULE 13G", "2025-11-26", g),
-           Fake(3, "SC 13D", "2019-01-01"))
+           Fake(3, "SC 13D", "2019-01-01"), owner=dataset.entity(1909747, "Marex Group PLC"))
     out = run("large_holders", company="x")["datasets"]
     now = rows(out["current"])
     assert [(r["holder"], r["percent"], r["shares"]) for r in now] == [
@@ -113,6 +113,23 @@ def test_13g_and_13d(run, listed):
     ]
     assert now[0]["cusip"] == "48213Y107"
     assert len(out["history"]["rows"]) == 5
+    assert "stakes" not in out
+
+
+def test_a_companys_own_stakes_are_not_its_holders(run, listed):
+    g = read("tests/data/beneficial_ownership/schedule13g.xml")
+    listed(Fake(1, "SCHEDULE 13G", "2025-11-26", g), owner=dataset.entity(1045810, "NVIDIA Corp"))
+    out = run("large_holders", company="x")["datasets"]
+    assert not out["current"]["rows"] and len(out["stakes"]["rows"]) == 2
+
+
+def test_who_sold_out_is_no_holder(run, listed):
+    g = read("tests/data/beneficial_ownership/schedule13g.xml")
+    assert ">10000000<" in g
+    listed(Fake(2, "SCHEDULE 13G/A", "2025-12-05", g.replace(">10000000.00<", ">0<").replace(">10000000<", ">0<")),
+           Fake(1, "SCHEDULE 13G", "2025-11-26", g), owner=dataset.entity(1909747, "Marex Group PLC"))
+    out = run("large_holders", company="x")["datasets"]
+    assert not out["current"]["rows"] and len(out["history"]["rows"]) == 4
 
 
 def test_events_from_items(run, listed):

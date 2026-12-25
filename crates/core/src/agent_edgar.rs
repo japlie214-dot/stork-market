@@ -16,10 +16,10 @@ use crate::{
 
 /// What may be asked: the methods that read one company. Those that download in
 /// bulk, take an accession number or write anything are not here.
-pub const EDGAR_METHODS: [&str; 19] = [
+pub const EDGAR_METHODS: [&str; 20] = [
     "company", "filings", "financials", "ratios", "segments", "facts", "key_stats", "insiders", "planned_sales",
     "institution", "large_holders", "events", "earnings", "offerings", "tender_offers", "correspondence", "proxy",
-    "auditor", "chart_events",
+    "auditor", "chart_events", "notes",
 ];
 
 /// How long an answer is waited for: less than a connection lives.

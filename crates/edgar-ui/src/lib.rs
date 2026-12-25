@@ -2,6 +2,7 @@
 //! market-wide pages. The app gives [`EdgarUi`] a region and the palette
 //! each frame (after `rb_ui::kit::theme::apply`) and acts on the [`Event`]s.
 
+mod analysts;
 mod chart;
 mod compare;
 mod data;
@@ -36,6 +37,10 @@ pub enum Event {
     SaveCsv { name: String, text: String },
     /// Settings, at the data source.
     OpenSettings,
+    /// Read the analysts of a symbol anew.
+    RefreshAnalysts(String),
+    /// Draw the price targets on the chart, or not.
+    AnalystLines(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,7 +52,9 @@ pub enum Page {
     Ratios,
     Compare,
     Segments,
+    Notes,
     Earnings,
+    Analysts,
     Filings,
     Insiders,
     Institutions,
@@ -63,11 +70,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 20] = {
+    pub const ALL: [Page; 22] = {
         use Page::*;
         [
-            Overview, Income, Balance, CashFlow, Ratios, Compare, Segments, Earnings, Filings, Insiders,
-            Institutions, Holders, Governance, Offerings, Fund, Bdc, Abs, Current, TextSearch, Screener,
+            Overview, Income, Balance, CashFlow, Ratios, Compare, Segments, Notes, Earnings, Analysts, Filings,
+            Insiders, Institutions, Holders, Governance, Offerings, Fund, Bdc, Abs, Current, TextSearch, Screener,
         ]
     };
 
@@ -82,7 +89,9 @@ impl Page {
             Ratios => "ratios",
             Compare => "compare",
             Segments => "segments",
+            Notes => "notes",
             Earnings => "earnings",
+            Analysts => "analysts",
             Filings => "filings",
             Insiders => "insiders",
             Institutions => "institutions",
@@ -108,7 +117,9 @@ impl Page {
             Ratios => "财务比率",
             Compare => "公司对比",
             Segments => "分部",
+            Notes => "报表附注",
             Earnings => "业绩",
+            Analysts => "分析师",
             Filings => "申报文件",
             Insiders => "内部人",
             Institutions => "机构持仓",
@@ -153,6 +164,7 @@ pub struct EdgarUi {
     sorts: HashMap<String, Option<rb_ui::kit::Sort>>,
     filters: filings::Filters,
     reader: Option<filings::Reader>,
+    notes: filings::NotesView,
     manager_text: String,
     manager_query: String,
     manager: Option<(String, String)>,
@@ -162,6 +174,7 @@ pub struct EdgarUi {
     words_form: usize,
     figure: usize,
     frame: usize,
+    analysts: analysts::AnalystPage,
     /// Kept from one company to the next.
     compare: compare::Compare,
 }
@@ -188,6 +201,7 @@ impl EdgarUi {
             sorts: HashMap::new(),
             filters: Default::default(),
             reader: None,
+            notes: filings::NotesView::default(),
             manager_text: String::new(),
             manager_query: String::new(),
             manager: None,
@@ -197,6 +211,7 @@ impl EdgarUi {
             words_form: 0,
             figure: 0,
             frame: 0,
+            analysts: Default::default(),
             compare: Default::default(),
         }
     }
@@ -366,6 +381,9 @@ impl EdgarUi {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(IconButton::new(icons::REFRESH, t("重新读取")).tooltip(t("重新读取"))).clicked() {
                     self.loader.clear();
+                    if let Some(symbol) = self.analysts_wanted() {
+                        self.events.push(Event::RefreshAnalysts(symbol));
+                    }
                 }
                 if let Some(ticker) = ticker
                     && ui.add(Button::new(t("打开图表")).icon(icons::CHART_LINE)).clicked()
@@ -465,6 +483,8 @@ impl EdgarUi {
             Page::Income | Page::Balance | Page::CashFlow | Page::Ratios => {
                 scroll(ui, self.page.key(), |ui| self.statement(ui, k));
             }
+            Page::Analysts => self.analysts_page(ui, k),
+            Page::Notes => self.notes_page(ui, k),
             Page::Compare => scroll(ui, "compare", |ui| self.compare_page(ui, k)),
             Page::Filings => self.filings(ui, k),
             Page::Institutions => self.institutions(ui, k),

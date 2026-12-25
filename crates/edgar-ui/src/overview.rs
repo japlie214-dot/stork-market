@@ -12,7 +12,7 @@ use crate::{EdgarUi, Page, chart, data, names, provenance, statement};
 
 const CARD: egui::Vec2 = egui::vec2(172.0, 58.0);
 
-fn stat(ui: &mut Ui, k: &Palette, label: &str, value: &str) -> egui::Response {
+pub(crate) fn stat(ui: &mut Ui, k: &Palette, label: &str, value: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(CARD, Sense::click());
     let name = format!("{label} {value}");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Label, true, &name));

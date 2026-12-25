@@ -7,12 +7,14 @@ filing's own XBRL, so SEC's document host must be allowed.
 from __future__ import annotations
 
 from datetime import date
-from itertools import combinations
+import re
+from collections import Counter
 from typing import Any
 
 from rustbar_edgar import cache, company as companies, filings as provenance, guard
 from rustbar_edgar.clean import checks as checking, names, values
 from rustbar_edgar.clean.calendar import ANNUAL_DAYS, QUARTER_DAYS, days
+from rustbar_edgar.clean.facts import subtotals
 from rustbar_edgar.context import Context
 from rustbar_edgar.dataset import Column, Dataset
 from rustbar_edgar.errors import ServiceError, no_data
@@ -22,7 +24,9 @@ AXES = {
     "us-gaap:StatementBusinessSegmentsAxis": "Segment",
     "ifrs-full:SegmentsAxis": "Segment",
     "srt:ProductOrServiceAxis": "Product or service",
+    "ifrs-full:ProductsAndServicesAxis": "Product or service",
     "srt:StatementGeographicalAxis": "Geography",
+    "ifrs-full:GeographicalAreasAxis": "Geography",
 }
 #: A segment figure may also say it is one of the operating segments.
 _OPERATING = ("srt:ConsolidationItemsAxis", "us-gaap:OperatingSegmentsMember")
@@ -30,7 +34,8 @@ _OPERATING = ("srt:ConsolidationItemsAxis", "us-gaap:OperatingSegmentsMember")
 MEASURES = {
     "revenue": ("Revenue", (
         "us-gaap:Revenues", "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
-        "us-gaap:SalesRevenueNet", "ifrs-full:Revenue")),
+        "us-gaap:SalesRevenueNet", "ifrs-full:Revenue",
+        "ifrs-full:RevenueFromContractsWithCustomers")),
     "cost_of_revenue": ("Cost of revenue", (
         "us-gaap:CostOfRevenue", "us-gaap:CostOfGoodsAndServicesSold", "ifrs-full:CostOfSales")),
     "gross_profit": ("Gross profit", ("us-gaap:GrossProfit", "ifrs-full:GrossProfit")),
@@ -47,22 +52,38 @@ def _name(text: str) -> str:
 def _label(xbrl: Any, member: str) -> str:
     element = xbrl.element_catalog.get(member.replace(":", "_", 1))
     labels = getattr(element, "labels", None) or {}
-    text = next((v for k, v in labels.items() if k.endswith("/label")), None)
+    # The short label is the one printed: "McLane", where the full one is "Mc Lane Company".
+    text = next((v for role in ("/terseLabel", "/label") for k, v in labels.items()
+                 if k.endswith(role)), None)
     text = text or member.partition(":")[2]
-    return values.clean_text(text.removesuffix(" [Member]").removesuffix("Member")) or member
+    return values.clean_text(re.sub(r"\s*\[member\]$|Member$", "", text, flags=re.I)) or member
 
 
 def _day(text: str | None) -> date | None:
     return values.to_date(text)
 
 
+def _currency(xbrl: Any) -> str:
+    """The currency the figures are in; some foreign filers repeat a year in dollars."""
+    found: Counter[str] = Counter()
+    for fact in xbrl._facts.values():
+        measure = (xbrl.units.get(fact.unit_ref) or {}).get("measure") or ""
+        if measure.startswith("iso4217:"):
+            found[measure.removeprefix("iso4217:")] += 1
+    return found.most_common(1)[0][0] if found else "USD"
+
+
 def _collect(xbrl: Any, bounds: tuple[int, int]) -> tuple[dict, dict]:
     """``(by member, consolidated)``: values by (axis, member, start, end) and by period."""
     order = {c: (m, i) for m, (_, concepts) in MEASURES.items() for i, c in enumerate(concepts)}
-    members: dict[tuple, dict[str, tuple[int, float]]] = {}
+    currency = _currency(xbrl)
+    members: dict[tuple, dict[str, dict[int, float]]] = {}
     totals: dict[tuple, dict[str, tuple[int, float]]] = {}
     for fact in xbrl._facts.values():
         found = order.get(_name(fact.element_id))
+        measure = (xbrl.units.get(fact.unit_ref) or {}).get("measure") or ""
+        if measure.startswith("iso4217:") and measure != f"iso4217:{currency}":
+            continue
         context = xbrl.contexts.get(fact.context_ref)
         if found is None or context is None or fact.numeric_value is None:
             continue
@@ -83,22 +104,57 @@ def _collect(xbrl: Any, bounds: tuple[int, int]) -> tuple[dict, dict]:
             slot = members.setdefault((axis, member, start, end), {})
         else:
             continue
-        if measure not in slot or preference < slot[measure][0]:
-            slot[measure] = (preference, number)
+        if not dims:
+            if measure not in slot or preference < slot[measure][0]:
+                slot[measure] = (preference, number)
+        else:
+            slot.setdefault(measure, {})[preference] = number
     return members, totals
 
 
-def _subtotals(amounts: dict[str, float]) -> set[str]:
-    """Members that are the sum of others on the same axis (Products over iPhone, Mac...)."""
-    found: set[str] = set()
-    for member, total in amounts.items():
-        parts = [v for m, v in amounts.items() if m != member and 0 < v < total]
-        if len(parts) > 14:
+def _one_measure(
+    rows: dict[str, dict[str, dict[int, float]]], whole: dict[str, tuple[int, float]]
+) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]]]:
+    """``(members by one concept a column, those told by another only)``.
+
+    Berkshire's products are its revenues in two groups, and what customers' contracts
+    brought in by nine others: one column of both would count most of it twice.
+    """
+    first: dict[str, dict[str, float]] = {}
+    second: dict[str, dict[str, float]] = {}
+    for measure in MEASURES:
+        by_concept: dict[int, dict[str, float]] = {}
+        for member, found in rows.items():
+            for preference, number in found.get(measure, {}).items():
+                by_concept.setdefault(preference, {})[member] = number
+        if not by_concept:
             continue
-        for size in range(2, len(parts) + 1):
-            if any(abs(sum(c) - total) <= 1e-9 * abs(total) for c in combinations(parts, size)):
-                found.add(member)
-                break
+        total = whole.get(measure, (0, None))[1]
+
+        def off(preference: int) -> tuple[float, int, int]:
+            amounts = by_concept[preference]
+            sums = subtotals(amounts)
+            added = sum(v for m, v in amounts.items() if m not in sums)
+            return (round(abs(added - total) / abs(total), 3) if total else 0.0,
+                    -len(amounts), preference)
+
+        best = min(by_concept, key=off)
+        for preference in sorted(by_concept):
+            for member, number in by_concept[preference].items():
+                if preference == best:
+                    first.setdefault(member, {})[measure] = number
+                elif member not in by_concept[best]:
+                    second.setdefault(member, {}).setdefault(measure, number)
+    return first, {m: f for m, f in second.items() if "revenue" in f}
+
+
+def _parents(xbrl: Any, members: set[str]) -> set[str]:
+    """Members the filing itself shows over others of the table, as Optum over its three."""
+    found = set()
+    for tree in xbrl.presentation_trees.values():
+        for name, node in tree.all_nodes.items():
+            if _name(name) in members and any(_name(c) in members for c in node.children):
+                found.add(_name(name))
     return found
 
 
@@ -111,38 +167,41 @@ def segment_table(
     if not members:
         raise no_data(f"the filing reports no {period} segment, product or geography figures")
     name = owner["name"] if owner else "Company"
+    currency = _currency(xbrl)
     table = Dataset(
         "segments", f"{name}: segments, {period}",
         [
             Column("breakdown", "Breakdown"), Column("member", "Name"),
             Column("subtotal", "Includes other rows", "bool"),
             Column("start", "Start", "date"), Column("end", "End", "date"),
-            *(Column(k, label, "money", unit="USD") for k, (label, _) in MEASURES.items()),
+            *(Column(k, label, "money", unit=currency) for k, (label, _) in MEASURES.items()),
         ],
-        entity=owner,
+        entity=owner, currency=currency,
     )
     src = table.add_source(origin)
     groups: dict[tuple, dict[str, dict]] = {}
     for (axis, member, start, end), found in members.items():
-        groups.setdefault((axis, start, end), {})[member] = {k: v for k, (_, v) in found.items()}
-    for (axis, start, end), rows in sorted(
+        groups.setdefault((axis, start, end), {})[member] = found
+    for (axis, start, end), found in sorted(
         groups.items(), key=lambda g: (-g[0][2].toordinal(), AXES[g[0][0]])
     ):
-        revenue = {m: r["revenue"] for m, r in rows.items() if "revenue" in r}
-        sums = _subtotals(revenue)
-        for member, figures in sorted(rows.items(), key=lambda r: -r[1].get("revenue", 0)):
-            table.add_row(
-                f"{AXES[axis]} {_label(xbrl, member)} {end}",
-                {"breakdown": AXES[axis], "member": _label(xbrl, member),
-                 "subtotal": member in sums, "start": start, "end": end, **figures},
-                src=[src],
-            )
-        whole = totals.get((start, end), {}).get("revenue")
-        parts = [(1, v) for m, v in revenue.items() if m not in sums]
-        if whole and parts:
-            table.check(checking.identity(
-                f"{AXES[axis].lower()} revenue adds to the total", f"{AXES[axis]} {end}",
-                whole[1], parts))
+        whole = totals.get((start, end), {})
+        rows, contracts = _one_measure(found, whole)
+        for kind, part in ((AXES[axis], rows), (f"{AXES[axis]}, from contracts", contracts)):
+            revenue = {m: r["revenue"] for m, r in part.items() if "revenue" in r}
+            sums = subtotals(revenue) | _parents(xbrl, set(part))
+            for member, figures in sorted(part.items(), key=lambda r: -r[1].get("revenue", 0)):
+                table.add_row(
+                    f"{kind} {_label(xbrl, member)} {end}",
+                    {"breakdown": kind, "member": _label(xbrl, member),
+                     "subtotal": member in sums, "start": start, "end": end, **figures},
+                    src=[src],
+                )
+            parts = [(1, v) for m, v in revenue.items() if m not in sums]
+            if "revenue" in whole and parts and part is rows:
+                table.check(checking.identity(
+                    f"{kind.lower()} revenue adds to the total", f"{kind} {end}",
+                    whole["revenue"][1], parts))
     table.drop_empty_columns()
     return table
 

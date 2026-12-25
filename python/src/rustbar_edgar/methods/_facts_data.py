@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import logging
 import threading
-from collections import Counter
+import time
+from collections import Counter, OrderedDict
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date
 from statistics import median
 from typing import Any
 
-from rustbar_edgar import company as companies, filings as provenance
+from rustbar_edgar import company as companies, filings as provenance, guard
 from rustbar_edgar.clean import facts as factual, scale, splits as splitting
 from rustbar_edgar.clean.calendar import FiscalCalendar
+from rustbar_edgar.clean.facts import subtotals
+from rustbar_edgar.clean.values import clean_text, parse_number, to_date
 from rustbar_edgar.context import Context
 from rustbar_edgar.errors import no_data
+
+log = logging.getLogger("rustbar_edgar")
 
 _SHARE_COUNTS = (
     "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
@@ -49,6 +56,8 @@ class CompanyData:
     filers: dict[str, int] = field(default_factory=dict)
     #: Why the figures may not reach the company's latest report.
     lag: str | None = None
+    #: Reports SEC's companyfacts lacks, read from the filings themselves.
+    read: list[str] = field(default_factory=list)
     #: accession -> how many facts SEC's data has of it.
     counts: dict[str, int] = field(default_factory=dict)
     collapsed: int = 0
@@ -70,8 +79,9 @@ def _is_currency(unit: str) -> bool:
     return len(unit) == 3 and unit.isalpha() and unit.isupper()
 
 
-def build(found: Any, entity_facts: Any) -> CompanyData:
-    """``found`` is the edgartools ``Company``, ``entity_facts`` its ``EntityFacts``."""
+def build(found: Any, entity_facts: Any, more: Iterable[factual.Fact] = ()) -> CompanyData:
+    """``found`` is the edgartools ``Company``, ``entity_facts`` its ``EntityFacts``;
+    ``more`` are facts of reports those lack."""
     raw: list[factual.Fact] = []
     labels: dict[str, str] = {}
     for item in entity_facts.get_all_facts():
@@ -83,6 +93,10 @@ def build(found: Any, entity_facts: Any) -> CompanyData:
             continue
         if fact.unit.endswith("/shares"):
             fact = replace(fact, unit=f"{fact.unit.removesuffix('/shares')} per share")
+        raw.append(fact)
+        if fact.label:
+            labels.setdefault(fact.concept, fact.label)
+    for fact in more:
         raw.append(fact)
         if fact.label:
             labels.setdefault(fact.concept, fact.label)
@@ -197,6 +211,156 @@ def _index(resolved: list[factual.Resolved]) -> Concepts:
     return concepts
 
 
+#: Taxonomies companyfacts holds; a company's own names are not in it either.
+_STANDARD = ("us-gaap", "ifrs-full", "dei", "srt")
+#: Reports read from their own documents when SEC's data lacks them.
+_MOST_READ = 5
+
+
+def _absent(found: Any, data: CompanyData) -> list[Any]:
+    """The reports SEC's companyfacts lacks, newest first."""
+    listed = found.get_filings(
+        form=["10-K", "10-Q", "20-F", "40-F"], amendments=False, trigger_full_load=False
+    )
+    out = []
+    for index in range(min(len(listed) if listed is not None else 0, 2 * _MOST_READ)):
+        filing = listed.get_filing_at(index)
+        if missing_report(data, filing.form, filing.filing_date, filing.accession_no):
+            out.append(filing)
+    return out[:_MOST_READ]
+
+
+def _unit(unit: dict[str, Any] | None) -> str:
+    """An XBRL unit as companyfacts writes it: USD, shares, USD per share."""
+    measures = (unit or {}).get("definition") or {}
+    name = lambda part: "*".join(m.rpartition("}")[2].rpartition(":")[2] for m in part)  # noqa: E731
+    over, under = name(measures.get("numerator") or []), name(measures.get("denominator") or [])
+    if under == "shares":
+        return f"{over} per share"
+    return f"{over}/{under}" if under else over
+
+
+def facts_of(xbrl: Any, accession: str, form: str, filed: date) -> list[factual.Fact]:
+    """A filing's own figures for the whole company, as companyfacts would hold them."""
+    out = []
+    for item in xbrl._facts.values():
+        concept = item.element_id.replace("_", ":", 1) if ":" not in item.element_id else item.element_id
+        context = xbrl.contexts.get(item.context_ref)
+        if (item.numeric_value is None or item.is_nil or context is None or context.dimensions
+                or concept.partition(":")[0] not in _STANDARD):
+            continue
+        period = context.period
+        start = to_date(period.get("startDate"))
+        end = to_date(period.get("endDate") or period.get("instant"))
+        if end is None:
+            continue
+        places = str(item.decimals or "")
+        element = xbrl.element_catalog.get(concept.replace(":", "_", 1))
+        labels = getattr(element, "labels", None) or {}
+        out.append(factual.Fact(
+            concept, parse_number(item.numeric_value), end, start,
+            unit=_unit(xbrl.units.get(item.unit_ref)), accession=accession, form=form, filed=filed,
+            decimals=int(places) if places.lstrip("-").isdigit() else None,
+            label=next((clean_text(v) or "" for k, v in labels.items() if k.endswith("/label")), ""),
+        ))
+    return out + _by_product(xbrl, accession, form, filed, {(f.concept, f.start, f.end) for f in out})
+
+
+#: Lines some companies give only by product: products and services, or what they sell and lease.
+_COSTS = ("us-gaap:CostOfRevenue", "us-gaap:CostOfGoodsAndServicesSold", "us-gaap:CostOfGoodsSold",
+          "ifrs-full:CostOfSales")
+_REVENUES = ("us-gaap:Revenues", "us-gaap:RegulatedAndUnregulatedOperatingRevenue",
+             "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax", "ifrs-full:Revenue")
+_PRODUCT = ("srt:ProductOrServiceAxis", "us-gaap:ProductOrServiceAxis", "ifrs-full:ProductsAndServicesAxis")
+
+
+def _by_product(
+    xbrl: Any, accession: str, form: str, filed: date, whole: set[tuple]
+) -> list[factual.Fact]:
+    """Totals the income statement shows only as its products: GE's, Workday's, Toyota's
+    cost of sales. companyfacts has no figure that is told of a part, so none of them."""
+    face: set[str] = set()
+    for shown in xbrl.get_all_statements():
+        if shown.get("type") == "IncomeStatement":
+            tree = xbrl.presentation_trees.get(shown.get("role"))
+            face |= {n.replace("_", ":", 1) for n in tree.all_nodes} if tree else set()
+    parts: dict[tuple, dict[str, float]] = {}
+    for item in xbrl._facts.values():
+        concept = item.element_id.replace("_", ":", 1) if ":" not in item.element_id else item.element_id
+        context = xbrl.contexts.get(item.context_ref)
+        if concept not in _COSTS + _REVENUES or concept not in face or item.numeric_value is None or context is None:
+            continue
+        dims = {k.replace("_", ":", 1): v.replace("_", ":", 1) for k, v in context.dimensions.items()}
+        start, end = to_date(context.period.get("startDate")), to_date(context.period.get("endDate"))
+        if len(dims) != 1 or next(iter(dims)) not in _PRODUCT or start is None or end is None:
+            continue
+        member = next(iter(dims.values()))
+        if member in face and (concept, start, end) not in whole:
+            key = (concept, start, end, _unit(xbrl.units.get(item.unit_ref)))
+            parts.setdefault(key, {})[member] = item.numeric_value
+    out = []
+    for (concept, start, end, unit), amounts in parts.items():
+        sums = subtotals(amounts)
+        kept = [v for m, v in amounts.items() if m not in sums]
+        if len(kept) > 1:
+            out.append(factual.Fact(concept, parse_number(sum(kept)), end, start, unit=unit,
+                                    accession=accession, form=form, filed=filed, flags=("derived",)))
+    return out
+
+
+def _costs_by_product(found: Any, data: CompanyData) -> list[Any]:
+    """Filings to read for a cost of revenue companyfacts lacks: the newest annual report,
+    the one that goes on where its three years end, and the quarters since."""
+    def years(concepts: Iterable[str]) -> set[date]:
+        return {end for c in concepts for u in data.concepts.get(c, {}).values()
+                for start, end in u if start and 340 <= (end - start).days <= 385}
+
+    newest = max(years(_REVENUES), default=None)
+    # Banks and insurers have no cost of revenue to look for.
+    if newest is None or newest in years(_COSTS) or any(
+            f"us-gaap:{c}" in data.concepts for c in (
+                "Deposits", "NoninterestIncome", "PolicyholderBenefitsAndClaimsIncurredNet")):
+        return []
+    listed = found.get_filings(
+        form=["10-K", "10-Q", "20-F"], amendments=False, trigger_full_load=False)
+    recent = [listed.get_filing_at(i) for i in range(min(len(listed) if listed is not None else 0, 16))]
+    reports = [f for f in recent if f.form != "10-Q"]
+    return reports[:1] + reports[3:4] + [f for f in recent if f.form == "10-Q"][:3]
+
+
+def _read_absent(ctx: Context, filings: list[Any]) -> tuple[list[factual.Fact], list[Any]]:
+    """``(facts, the filings they are from)`` of reports SEC's companyfacts lacks."""
+    from edgar.xbrl import XBRL
+
+    facts: list[factual.Fact] = []
+    read = []
+    for filing in filings:
+        def build_one(filing: Any = filing) -> list[list[Any]]:
+            xbrl = XBRL.from_filing(filing)
+            if xbrl is None:
+                raise ValueError("no XBRL")
+            return [[f.concept, f.value, f.end, f.start, f.unit, f.decimals, f.label, list(f.flags)]
+                    for f in facts_of(xbrl, "", "", filing.filing_date)]
+
+        ctx.progress(1, 3, f"{filing.form} {filing.filing_date}")
+        try:
+            rows = ctx.cached(["facts-of-filing", 2, filing.accession_no], build_one)
+        except Exception as exc:
+            ctx.check()
+            log.warning("Could not read %s: %s", filing.accession_no, exc)
+            ctx.no_store()
+            continue
+        facts += [
+            factual.Fact(concept, value, to_date(end), to_date(start), unit=unit,  # type: ignore[arg-type]
+                         accession=filing.accession_no, form=filing.form,
+                         filed=to_date(filing.filing_date), decimals=places, label=label or "",
+                         flags=tuple(flags))
+            for concept, value, end, start, unit, places, label, flags in rows
+        ]
+        read.append(filing)
+    return facts, read
+
+
 def _lag(found: Any, data: CompanyData) -> str | None:
     """SEC's companyfacts can trail the filing list, sometimes by a whole report."""
     listed = found.get_filings(
@@ -228,29 +392,62 @@ def missing_report(data: CompanyData, form: str, filed: date, accession: str) ->
             f"{filed}; these figures end before it.")
 
 
+#: Companies kept ready, newest last: a page that compares some asks for all at once.
+_KEPT = 6
+#: Seconds before SEC is asked again for a company's facts.
+_FRESH = 600.0
+
 _lock = threading.Lock()
-_recent: dict[int, CompanyData] = {}
+_recent: OrderedDict[int, tuple[float, CompanyData]] = OrderedDict()
+#: One reading a company at a time; who asks meanwhile gets the same.
+_reading: dict[int, threading.Lock] = {}
+
+
+def _kept(cik: int) -> CompanyData | None:
+    with _lock:
+        read, data = _recent.get(cik, (0.0, None))
+        if data is None or time.monotonic() - read > _FRESH:
+            return None
+        _recent.move_to_end(cik)
+        return data
 
 
 def load(ctx: Context, company: str) -> CompanyData:
-    from edgar.entity.entity_facts import get_company_facts
+    from edgar.entity.entity_facts import clear_company_facts_cache, get_company_facts
 
     found = companies.resolve(company)
+    cik = int(found.cik)
     ctx.progress(1, 3, "reading company facts")
     with _lock:
-        cached = _recent.get(int(found.cik))
-    facts = get_company_facts(int(found.cik))
-    if facts is None:
-        raise no_data(f"SEC has no XBRL facts for {found.name}")
-    ctx.check()
-    # edgartools keeps the parsed facts of the last company; so do we, for as long.
-    if cached is not None and getattr(cached, "_origin", None) is facts and not ctx.refresh:
-        return cached
-    ctx.progress(2, 3, "cleaning")
-    data = build(found, facts)
-    data.lag = _lag(found, data)
-    data._origin = facts  # type: ignore[attr-defined]
-    with _lock:
-        _recent.clear()
-        _recent[data.cik] = data
-    return data
+        turn = _reading.setdefault(cik, threading.Lock())
+    with turn:
+        ctx.check()
+        data = None if ctx.refresh else _kept(cik)
+        if data is not None:
+            return data
+        # edgartools would answer with what it read first for as long as it runs.
+        clear_company_facts_cache()
+        facts = get_company_facts(cik)
+        if facts is None:
+            raise no_data(f"SEC has no XBRL facts for {found.name}")
+        ctx.check()
+        ctx.progress(2, 3, "cleaning")
+        data = build(found, facts)
+        absent = _absent(found, data) if guard.documents_allowed() else []
+        more, read = _read_absent(ctx, absent) if absent else ([], [])
+        if read:
+            data = build(found, facts, more)
+            data.read = [f"{f.form} {f.filing_date}" for f in read]
+        parts = _costs_by_product(found, data) if guard.documents_allowed() else []
+        if parts:
+            sums = [f for f in _read_absent(ctx, parts)[0] if "derived" in f.flags]
+            if sums:
+                kept, data = data.read, build(found, facts, [*more, *sums])
+                data.read = kept
+        data.lag = _lag(found, data)
+        with _lock:
+            _recent[cik] = (time.monotonic(), data)
+            _recent.move_to_end(cik)
+            while len(_recent) > _KEPT:
+                _recent.popitem(last=False)
+        return data

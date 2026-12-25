@@ -7,6 +7,7 @@
 pub mod input;
 pub mod legend;
 pub mod marks;
+mod targets;
 pub mod paint;
 pub mod ticks;
 #[cfg(test)]
@@ -267,6 +268,7 @@ fn cell(app: &mut App, ui: &mut Ui, id: CellId, index: usize, rect: Rect, state:
     }
     let mut over = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("chart-over", id.0)));
     over.set_clip_rect(rect);
+    targets::show(app, &mut over, state.frame.as_ref());
     marks::show(app, &mut over, state.frame.as_ref());
     overlays(app, &mut over, state);
     chart_menu(app, &response, state);

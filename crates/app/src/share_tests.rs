@@ -20,6 +20,10 @@ const SECRETS: [&str; 10] =
 
 /// A chart worth sharing: a script of the user's, a built-in indicator,
 /// drawings and a note on BTCUSDT 4h, and the secrets the settings can hold.
+/// The scripts' names are one list a process, and two tests here have a Mine:
+/// at once, the later one would be named otherwise.
+static MINE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 fn share_source(dir: &std::path::Path) -> Model {
     let mut m = Model::test();
     std::fs::write(dir.join("Mine.pine"), "//@version=5\nindicator(\"Mine\")\nplot(close)\n").unwrap();
@@ -56,6 +60,7 @@ fn has_ind(m: &Model, kind: &str) -> bool {
 
 #[test]
 fn share_link_opens_the_chart_elsewhere() {
+    let _alone = MINE.lock();
     let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut a = Harness::with(share_source(from.path()));
     a.click(&t("工具"));
@@ -100,6 +105,7 @@ fn share_link_opens_the_chart_elsewhere() {
 
 #[test]
 fn snapshot_file_exports_and_imports() {
+    let _alone = MINE.lock();
     let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut a = Harness::with(share_source(from.path()));
     a.host.log.lock().save_path = "/exports/x.json".into();

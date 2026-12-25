@@ -327,6 +327,11 @@ pub fn run(args: impl Iterator<Item = OsString>) -> anyhow::Result<()> {
         (viewport, placed) = place.apply(viewport, MIN_SIZE);
         centered = !placed;
     }
+    if shot.is_some() {
+        // out of sight, and the keys stay with whoever is at work
+        viewport = viewport.with_position([-8000.0, 100.0]).with_active(false).with_taskbar(false);
+        centered = false;
+    }
     let native = eframe::NativeOptions { viewport, centered, ..Default::default() };
     let place = dir.map(|d| (d, kept.unwrap_or_default()));
     let shooting = shot.map(|shot| Shooting { shot, started: Instant::now(), asked: false, done: Arc::default(), failed: Arc::default(), clicks: clicks(&std::env::var("RUSTBAR_CLICK").unwrap_or_default()), clicked: 0 });

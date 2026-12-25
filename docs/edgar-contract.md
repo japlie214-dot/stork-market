@@ -117,6 +117,8 @@ long-term debt including current + short-term borrowings; the filer's combined
 figure; IFRS bonds + bank loans + current portion + short-term borrowings.
 Commercial paper and "other" short-term borrowings add up where no one figure
 holds both. Leases are in only where the filer's own debt concept has them.
+A report that SEC's companyfacts feed lacks is read from the filing's own XBRL,
+and a cost given only by product is added up and flagged `derived`.
 Deposits and repurchase agreements are not debt, and borrowings on separate
 lines of their own are not added. Otherwise it is blank, never zero.
 
@@ -134,7 +136,8 @@ Every kind of data edgartools reads has a method. `company` is a ticker, CIK or 
 - Financials: `financials` (statement: income | balance | cash_flow | equity |
   comprehensive; period: annual | quarterly | ttm; view: standard | as_reported |
   as_first_reported), `ratios`, `segments`, `facts`, `concept`, `frames`
-  (one concept, all companies, one period), `key_stats` (latest figures, for a panel)
+  (one concept, all companies, one period), `notes` (the notes of the newest annual
+  or quarterly report as markdown sections, then the footnotes on single figures), `key_stats` (latest figures, for a panel)
 - Owners: `insiders` (3, 4, 5), `planned_sales` (144), `institution` (13F holdings
   and changes), `large_holders` (13D, 13G)
 - Events: `events` (8-K, 6-K by item), `earnings` (releases and their tables),

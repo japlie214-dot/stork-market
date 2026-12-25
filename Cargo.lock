@@ -3445,6 +3445,7 @@ dependencies = [
  "png",
  "rb-edgar",
  "rb-lang",
+ "rb-market",
  "rb-ui",
  "serde_json",
  "tokio",

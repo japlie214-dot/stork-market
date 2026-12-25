@@ -8,6 +8,7 @@ license.workspace = true
 rb-ui.workspace = true
 rb-lang.workspace = true
 rb-edgar.workspace = true
+rb-market.workspace = true
 egui = "0.38"
 tokio.workspace = true
 serde_json.workspace = true

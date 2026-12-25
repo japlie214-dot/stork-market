@@ -643,6 +643,8 @@ def large_holders(ctx: Context, company: str, limit: int) -> dict[str, object]:
     ]
     current = Dataset("large_holders", f"{owner['name']}: latest 13D and 13G by holder",
                       columns, entity=owner)
+    stakes = Dataset("stakes", f"Stakes {owner['name']} holds in others",
+                     columns, entity=owner)
     history = Dataset("large_holder_filings", f"{owner['name']}: 13D and 13G history",
                       columns, entity=owner)
 
@@ -673,11 +675,17 @@ def large_holders(ctx: Context, company: str, limit: int) -> dict[str, object]:
             flags = {"cusip": ["suspect"]} if cusip and not valid else None
             key = (doc["issuer_cik"], cusip, names.name_key(person["name"]))
             targets = [history]
+            # SEC files a company's reports on others under it as well.
+            own = doc["issuer_cik"] and doc["issuer_cik"] != owner["cik"]
+            now = stakes if own else current
             if key not in latest:
                 latest.add(key)
-                targets.append(current)
+                if person["shares"] == 0:
+                    now.cleaned("exited", 1, "holders whose last statement is of no shares")
+                else:
+                    targets.append(now)
             else:
-                current.cleaned("amendments", 1, "earlier statements superseded")
+                now.cleaned("amendments", 1, "earlier statements superseded")
             for table in targets:
                 table.add_row(f"{filing.accession_no}:{len(table.rows) + 1}", row,
                               src=[table.add_source(provenance.source_of(filing))], flags=flags)
@@ -685,4 +693,6 @@ def large_holders(ctx: Context, company: str, limit: int) -> dict[str, object]:
         _docs.note_more(table, more, limit)
     if any(w.startswith("Filings from before") for w in history.warnings):
         current.warn("Older text-only filings are not in this table; see the history.")
+    if stakes.rows:
+        return datasets(current=current, stakes=stakes, history=history)
     return datasets(current=current, history=history)

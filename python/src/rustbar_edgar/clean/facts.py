@@ -166,3 +166,20 @@ def from_entity_fact(fact: Any) -> Fact | None:
         filed=to_date(fact.filing_date),
         label=fact.label or "",
     )
+
+
+def subtotals(amounts: dict[str, float]) -> set[str]:
+    """Members that are the sum of others on the same axis (Products over iPhone, Mac...)."""
+    found: set[str] = set()
+    for member, total in amounts.items():
+        parts = [v for m, v in amounts.items() if m != member and 0 < v < total]
+        if len(parts) < 2 or len(parts) > 14:
+            continue
+        # Every sum some of the parts make, as far as the total.
+        within = 1e-9 * abs(total)
+        sums: set[float] = {0}
+        for part in sorted(parts, reverse=True):
+            sums |= {s + part for s in sums if s + part <= total + within}
+        if total in sums or any(abs(s - total) <= within for s in sums):
+            found.add(member)
+    return found

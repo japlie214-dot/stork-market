@@ -104,3 +104,11 @@ def rows(table: dict) -> list[dict]:
     """A dataset's rows as dictionaries."""
     keys = [column["key"] for column in table["columns"]]
     return [dict(zip(keys, row["values"], strict=True)) for row in table["rows"]]
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept():
+    """Every test reads its own companies, not those of the test before."""
+    from rustbar_edgar.methods import _facts_data
+
+    _facts_data._recent.clear()

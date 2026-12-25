@@ -96,6 +96,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if !app.company.open || app.company.ui.is_none() {
         return;
     }
+    if let Some(symbol) = app.company.ui.as_mut().and_then(EdgarUi::analysts_wanted) {
+        app.m.want_analysts(&symbol, false);
+        let (slot, lines) = (app.m.analysts.get(&symbol).cloned(), app.m.set.analyst_lines);
+        app.company.ui.as_mut().expect("just asked").set_analysts(slot, lines);
+    }
     let k = theme::palette(ctx);
     let size = ctx.content_rect().size();
     // most of the window: the dialog's own bar and margins come off the height
@@ -122,6 +127,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     app.toasts.error(e.to_string());
                 }
             }
+            Event::RefreshAnalysts(symbol) => app.m.want_analysts(&symbol, true),
+            Event::AnalystLines(on) => app.m.set.analyst_lines = on,
             Event::OpenSettings => {
                 app.company.open = false;
                 crate::bars::open_settings(app, "数据源");

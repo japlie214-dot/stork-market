@@ -315,11 +315,57 @@ def install() -> None:
     httpx2.AsyncHTTPTransport.handle_async_request = handle_async_request
     _heal_cache()
     _one_at_a_time()
+    _joins_tables()
+    _plain_blocks()
 
 
 #: One lock per address being fetched.
 _flights: dict[str, threading.Lock] = {}
 _TRIES = 3
+
+
+def _joins_tables() -> None:
+    """edgartools 6.7 joins pages of filings with a ``mode`` pyarrow 27 dropped."""
+    import inspect
+
+    import pyarrow
+
+    join = pyarrow.concat_tables
+    if "mode" in inspect.signature(join).parameters:
+        return
+
+    def concat_tables(tables: Any, *args: Any, mode: str | None = None, **options: Any) -> Any:
+        if mode is not None:
+            options.setdefault("promote_options", mode)
+        return join(tables, *args, **options)
+
+    pyarrow.concat_tables = concat_tables
+
+
+def _plain_blocks() -> None:
+    """The text edgartools compares a filing's blocks by, without drawing it.
+
+    It lays every block out as for a terminal, a minute and more for HSBC's risk
+    review, when all that is asked of it is whether two blocks say the same.
+    """
+    from edgar.xbrl import statements
+
+    block = statements.TextBlock
+    of = block.of
+
+    def fast(concept: str, value: str, raw_html: bool = False) -> Any:
+        if not raw_html:
+            return of(concept, value, raw_html)
+        import lxml.html
+
+        try:
+            plain = " ".join(lxml.html.fromstring(f"<div>{value}</div>").itertext())
+        except (ValueError, lxml.etree.LxmlError):
+            plain = value
+        return block(concept, value, plain)
+
+    if getattr(of, "__name__", "") != "fast":
+        block.of = staticmethod(fast)
 
 
 def _one_at_a_time() -> None:

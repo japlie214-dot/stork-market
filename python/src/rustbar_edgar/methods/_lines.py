@@ -37,9 +37,12 @@ def _line(key: str, label: str, *tiers: str, **how: str) -> Line:
 
 INCOME = (
     _line("revenue", "Revenue",
-          "Revenues RevenueFromContractWithCustomerExcludingAssessedTax SalesRevenueNet "
+          "Revenues RegulatedAndUnregulatedOperatingRevenue "
+          "RevenueFromContractWithCustomerExcludingAssessedTax SalesRevenueNet "
           "RevenueFromContractWithCustomerIncludingAssessedTax RevenuesNetOfInterestExpense ifrs:Revenue",
-          "ifrs:RevenueFromContractsWithCustomers SalesRevenueGoodsNet"),
+          "ifrs:RevenueFromContractsWithCustomers SalesRevenueGoodsNet",
+          "ifrs:RevenueFromSaleOfGoods ifrs:RevenueFromRenderingOfTelecommunicationServices "
+          "ifrs:RevenueAndOperatingIncome"),
     _line("cost_of_revenue", "Cost of revenue",
           "CostOfRevenue CostOfGoodsAndServicesSold CostOfGoodsSold ifrs:CostOfSales"),
     _line("gross_profit", "Gross profit", "GrossProfit ifrs:GrossProfit"),
@@ -116,8 +119,11 @@ BALANCE = (
            "AvailableForSaleSecuritiesDebtSecuritiesCurrent", group="Assets"),
     _stock("receivables", "Accounts receivable",
            "AccountsReceivableNetCurrent ReceivablesNetCurrent ifrs:TradeAndOtherCurrentReceivables",
+           "PremiumsAndOtherReceivablesNet PremiumsReceivableAtCarryingValue",
+           "AccountsNotesAndLoansReceivableNetCurrent AccountsReceivableNet ifrs:CurrentTradeReceivables",
            group="Assets"),
-    _stock("inventory", "Inventory", "InventoryNet ifrs:Inventories", group="Assets"),
+    _stock("inventory", "Inventory", "InventoryNet ifrs:Inventories",
+           "InventoryNetOfAllowancesCustomerAdvancesAndProgressBillings", group="Assets"),
     _stock("total_current_assets", "Total current assets", "AssetsCurrent ifrs:CurrentAssets",
            group="Assets"),
     _stock("ppe", "Property, plant and equipment",
@@ -132,7 +138,14 @@ BALANCE = (
            "LongTermInvestments MarketableSecuritiesNoncurrent", group="Assets"),
     _stock("total_assets", "Total assets", "Assets ifrs:Assets", group="Assets"),
     _stock("accounts_payable", "Accounts payable",
-           "AccountsPayableCurrent ifrs:TradeAndOtherCurrentPayables", group="Liabilities"),
+           "AccountsPayableCurrent ifrs:TradeAndOtherCurrentPayables",
+           "AccountsPayableTradeCurrent AccountsPayableCurrentAndNoncurrent "
+           "ifrs:TradeAndOtherCurrentPayablesToTradeSuppliers ifrs:TradeAndOtherPayablesToTradeSuppliers",
+           group="Liabilities"),
+    # Many give payables only together with accruals: not the same figure.
+    _stock("payables_and_accrued", "Accounts payable and accrued liabilities",
+           "AccountsPayableAndAccruedLiabilitiesCurrent AccountsPayableAndAccruedLiabilitiesCurrentAndNoncurrent",
+           group="Liabilities"),
     _stock("deferred_revenue", "Deferred revenue, current",
            "ContractWithCustomerLiabilityCurrent DeferredRevenueCurrent", group="Liabilities"),
     _stock("short_term_borrowings", "Short-term borrowings", "ShortTermBorrowings ifrs:ShorttermBorrowings",
@@ -152,7 +165,7 @@ BALANCE = (
            "LongTermDebt LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities ifrs:Borrowings",
            group="Liabilities"),
     # Parts total debt is made of where the lines above do not give it.
-    _stock("debt_combined", "Debt, long-term and short-term", "DebtLongtermAndShorttermCombinedAmount"),
+    _stock("debt_combined", "Debt, long-term and short-term", "DebtLongtermAndShorttermCombinedAmount DebtAndCapitalLeaseObligations"),
     _stock("commercial_paper", "Commercial paper", "CommercialPaper"),
     _stock("other_short_term_borrowings", "Other short-term borrowings", "OtherShortTermBorrowings"),
     _stock("bonds_noncurrent", "Bonds, noncurrent", "ifrs:NoncurrentPortionOfNoncurrentBondsIssued"),
@@ -218,7 +231,9 @@ CASH_FLOW = (
           "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", group="Operating"),
     _line("capital_expenditures", "Capital expenditures",
           "PaymentsToAcquirePropertyPlantAndEquipment PaymentsToAcquireProductiveAssets "
-          "ifrs:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", group="Investing"),
+          "ifrs:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+          "ifrs:PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwill"
+          "InvestmentPropertyAndOtherNoncurrentAssets", group="Investing"),
     _line("acquisitions", "Acquisitions, net of cash",
           "PaymentsToAcquireBusinessesNetOfCashAcquired", group="Investing"),
     _line("purchases_of_investments", "Purchases of investments",

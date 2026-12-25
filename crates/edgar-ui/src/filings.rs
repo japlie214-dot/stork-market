@@ -3,10 +3,10 @@
 use egui::{ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use rb_edgar::{Dataset, Document};
 use rb_lang::{t, tf};
-use rb_ui::kit::{Button, List, Palette, Select, TextField, icons, table, text};
+use rb_ui::kit::{Button, List, Palette, Segmented, Select, TextField, icons, table, text};
 
 use crate::load::{Query, Slot};
-use crate::{EdgarUi, Event, data};
+use crate::{EdgarUi, Event, Page, data};
 
 pub(crate) const FORMS: [&str; 12] =
     ["", "10-K", "10-Q", "8-K", "4", "144", "13F-HR", "SC 13D", "SC 13G", "DEF 14A", "S-1", "424B2"];
@@ -143,8 +143,65 @@ impl EdgarUi {
         let Some(document) = response.document() else { return };
         ui.label(text::rich(&document.title, 15.0, 600, k.text));
         if let Some(reader) = &mut self.reader {
-            sections(ui, k, document, &mut reader.section);
+            let all: Vec<usize> = (0..document.sections.len()).collect();
+            sections(ui, k, document, &all, &mut reader.section);
         }
+    }
+}
+
+/// What the notes page is at: the note chosen, and the words looked for.
+#[derive(Default)]
+pub(crate) struct NotesView {
+    pub section: usize,
+    pub words: String,
+    /// The sections with `words` in them, for what was typed and in which answer.
+    found: (String, usize, Vec<usize>),
+}
+
+impl EdgarUi {
+    /// The notes to the statements of the newest annual or quarterly report.
+    pub(crate) fn notes_page(&mut self, ui: &mut Ui, k: &Palette) {
+        let mut at = self.tab.get(&Page::Notes).copied().unwrap_or(0).min(1);
+        let before = at;
+        ui.horizontal(|ui| {
+            Segmented::new(&mut at, &[&t("年报"), &t("季报")], &t("报告")).show(ui);
+            ui.add_space(8.0);
+            TextField::search(&mut self.notes.words, t("在附注中查找")).hint(t("在附注中查找")).width(260.0).show(ui);
+        });
+        self.tab.insert(Page::Notes, at);
+        if at != before {
+            self.notes.section = 0;
+        }
+        ui.add_space(6.0);
+        let query = Query::new("notes")
+            .with("company", self.company.as_str())
+            .with("period", if at == 1 { "quarterly" } else { "annual" });
+        let Some(response) = self.answer(ui, k, &query) else { return };
+        let Some(document) = response.document() else { return };
+        ui.horizontal(|ui| {
+            let source = document.source.as_ref();
+            let filed = source.and_then(|s| s.filed.clone()).unwrap_or_default();
+            ui.label(text::rich(&document.title, 14.0, 600, k.text));
+            ui.label(text::rich(filed.to_string(), 12.0, 400, k.muted));
+            if let Some(url) = source.and_then(|s| s.url.clone())
+                && ui.add(Button::new(t("在 sec.gov 打开"))).clicked()
+            {
+                self.events.push(Event::OpenLink(url));
+            }
+        });
+        let words = self.notes.words.trim().to_lowercase();
+        let whole = std::ptr::from_ref(document) as usize;
+        if self.notes.found.0 != words || self.notes.found.1 != whole {
+            let has = |s: &rb_edgar::Section| s.title.to_lowercase().contains(&words) || s.markdown.to_lowercase().contains(&words);
+            let hits = document.sections.iter().enumerate().filter(|(_, s)| words.is_empty() || has(s));
+            let hits = hits.map(|(i, _)| i).collect();
+            self.notes.found = (words, whole, hits);
+        }
+        if self.notes.found.2.is_empty() {
+            rb_ui::kit::EmptyState::new(t("没有找到")).hint(t("换个词试试")).show(ui);
+            return;
+        }
+        sections(ui, k, document, &self.notes.found.2, &mut self.notes.section);
     }
 }
 
@@ -158,24 +215,27 @@ impl Clicked for rb_ui::kit::ListOutput {
     }
 }
 
-fn sections(ui: &mut Ui, k: &Palette, document: &Document, chosen: &mut usize) {
+/// The contents of a document at the left, `shown` of them, and the one chosen.
+fn sections(ui: &mut Ui, k: &Palette, document: &Document, shown: &[usize], chosen: &mut usize) {
     if document.sections.is_empty() {
         rb_ui::kit::EmptyState::new(t("这份文件没有可读的章节")).show(ui);
         return;
     }
-    *chosen = (*chosen).min(document.sections.len() - 1);
+    if !shown.contains(chosen) {
+        *chosen = shown.first().copied().unwrap_or(0);
+    }
     let area = ui.available_rect_before_wrap();
     let split = area.left() + (area.width() * 0.26).clamp(150.0, 260.0);
     let mut left = ui.new_child(UiBuilder::new().max_rect(area.with_max_x(split)).id_salt("contents"));
-    let mut selected = Some(*chosen);
-    let name = |i: usize| document.sections[i].title.clone();
+    let mut selected = shown.iter().position(|s| s == chosen);
+    let name = |i: usize| document.sections[shown[i]].title.clone();
     List::new("sections", t("章节"), 28.0)
         .selected(&mut selected)
-        .show(&mut left, document.sections.len(), name, |ui, i, _| {
+        .show(&mut left, shown.len(), name, |ui, i, _| {
             ui.add_space(8.0);
-            table::cell(ui, &document.sections[i].title, 400, k.text.to32());
+            table::cell(ui, &document.sections[shown[i]].title, 400, k.text.to32());
         });
-    *chosen = selected.unwrap_or(*chosen);
+    *chosen = selected.map_or(*chosen, |i| shown[i]);
     let right = egui::Rect::from_min_max(pos2(split + 14.0, area.top()), area.max);
     let mut body = ui.new_child(UiBuilder::new().max_rect(right).id_salt("body"));
     let section = &document.sections[*chosen];
@@ -185,10 +245,19 @@ fn sections(ui: &mut Ui, k: &Palette, document: &Document, chosen: &mut usize) {
         .show(&mut body, |ui| {
             ui.set_max_width(ui.available_width().min(760.0));
             ui.label(text::rich(&section.title, 17.0, 600, k.text));
-            markdown(ui, k, &section.markdown);
+            markdown(ui, k, untitled(&section.markdown, &section.title));
         });
     ui.allocate_rect(area, Sense::hover());
     ui.label(text::rich(tf!("%d 个章节", document.sections.len()), 11.0, 400, k.muted));
+}
+
+/// A section's text without its title where that stands over it once more.
+fn untitled<'a>(text: &'a str, title: &str) -> &'a str {
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect::<String>();
+    match text.split_once('\n') {
+        Some((first, rest)) if letters(first) == letters(title) => rest,
+        _ => text,
+    }
 }
 
 /// The markdown a filing's text comes as: headings, lists, tables and prose.
@@ -196,28 +265,27 @@ fn markdown(ui: &mut Ui, k: &Palette, source: &str) {
     let wrap = |ui: &mut Ui, words: egui::RichText| {
         ui.add(egui::Label::new(words).wrap().selectable(true));
     };
-    let mut table = String::new();
+    let mut rows: Vec<Vec<&str>> = Vec::new();
+    let mut tables = 0;
     for line in source.lines().chain([""]) {
         let line = line.trim_end();
         if line.starts_with('|') {
-            if !line.chars().all(|c| "|-: ".contains(c)) {
-                table.push_str(line.trim_matches('|'));
-                table.push('\n');
+            if !line.chars().all(|c| "|-: ".contains(c)) || !line.contains('-') {
+                let inner = line.strip_prefix('|').unwrap_or(line);
+                rows.push(inner.strip_suffix('|').unwrap_or(inner).split('|').map(str::trim).collect());
             }
             continue;
         }
-        if !table.is_empty() {
-            ScrollArea::horizontal().id_salt(table.as_str()).show(ui, |ui| {
-                let rows = std::mem::take(&mut table);
-                let words = egui::RichText::new(rows.trim_end()).monospace().color(k.text.to32());
-                ui.add(egui::Label::new(words).extend().selectable(true));
-            });
-            table.clear();
+        if !rows.is_empty() {
+            tables += 1;
+            grid(ui, k, tables, &std::mem::take(&mut rows));
         }
         let plain = line.replace("**", "");
         if let Some(heading) = plain.strip_prefix('#') {
             ui.add_space(6.0);
             wrap(ui, text::rich(heading.trim_start_matches('#').trim(), 14.0, 600, k.text));
+        } else if let Some(about) = plain.strip_prefix("→ ") {
+            wrap(ui, text::rich(tf!("报表项目：%s", about), 12.0, 400, k.muted));
         } else if let Some(item) = plain.strip_prefix("- ").or_else(|| plain.strip_prefix("* ")) {
             wrap(ui, text::rich(format!("•  {item}"), 13.0, 400, k.text));
         } else if plain.trim().is_empty() {
@@ -226,4 +294,45 @@ fn markdown(ui: &mut Ui, k: &Palette, source: &str) {
             wrap(ui, text::rich(plain, 13.0, 400, k.text));
         }
     }
+}
+
+/// Whether a cell holds a figure, which belongs at the right of its column.
+fn figure(cell: &str) -> bool {
+    let bare = cell.trim_start_matches(|c: char| !c.is_ascii_digit() && !c.is_alphabetic() && c != '—' && c != '–');
+    let first = bare.trim_start_matches("NT$").chars().next();
+    matches!(cell, "-" | "N/A") || first.is_some_and(|c| c.is_ascii_digit() || c == '—' || c == '–')
+}
+
+/// A table with its columns in line, scrolled sideways where it is wide.
+fn grid(ui: &mut Ui, k: &Palette, nth: usize, rows: &[Vec<&str>]) {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    // Headings are what stands over the first row with a figure in it.
+    let head = rows.iter().position(|r| r.iter().skip(1).any(|c| figure(c) && !c.starts_with("20"))).unwrap_or(1);
+    ScrollArea::horizontal().id_salt(("table", nth)).show(ui, |ui| {
+        egui::Grid::new(("grid", nth)).striped(true).spacing([18.0, 5.0]).min_col_width(10.0).show(ui, |ui| {
+            for (n, row) in rows.iter().enumerate() {
+                for c in 0..columns {
+                    let words = row.get(c).copied().unwrap_or_default();
+                    let total = n >= head && row.first().is_some_and(|l| l.to_lowercase().starts_with("total"));
+                    let (weight, ink) = if n < head { (600, k.muted) } else { (if total { 600 } else { 400 }, k.text) };
+                    let label = egui::Label::new(text::rich(words, 12.5, weight, ink)).selectable(true);
+                    if c == 0 {
+                        ui.scope(|ui| {
+                            ui.set_max_width(300.0);
+                            ui.add(if words.chars().count() > 44 { label.wrap() } else { label.extend() });
+                        });
+                    } else if n < head || figure(words) {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.add(label.extend()));
+                    } else {
+                        ui.scope(|ui| {
+                            ui.set_max_width(340.0);
+                            ui.add(if words.chars().count() > 50 { label.wrap() } else { label.extend() });
+                        });
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    });
+    ui.add_space(6.0);
 }

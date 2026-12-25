@@ -49,6 +49,12 @@ fn service(method: &str, params: &Value) -> Reply {
         "company" => recorded(include_str!("recorded/company.json")),
         "filings" => recorded(include_str!("recorded/filings.json")),
         "financials" => statement(params),
+        "notes" => Reply::Result(json!({"document": {"title": format!("Notes, {}", params["period"].as_str().unwrap()),
+            "source": {"form": "10-K", "filed": "2025-10-31", "url": "https://www.sec.gov/notes"},
+            "sections": [
+                {"id": "note-1", "title": "Income Taxes", "markdown": "INCOME TAXES\n\nThe rate was 16%."},
+                {"id": "note-2", "title": "Leases", "markdown":
+                    "→ Lease liabilities\n\n| Year | Amount |\n| --- | --- |\n| 2026 | $1,824 |"}]}})),
         "institution" => Reply::Error(Error::new(ErrorKind::Identity, "contact wanted")),
         "large_holders" => Reply::Error(Error { retry_after: Some(60), ..Error::new(ErrorKind::RateLimited, "slow") }),
         "proxy" => Reply::Silent,
@@ -372,4 +378,82 @@ fn enter_adds_the_best_match_before_the_search_has_answered() {
     s.harness.key_press(egui::Key::Enter);
     s.settle();
     assert!(s.has("TSM Period end 2025-12-31") && s.has("Remove TSM"));
+}
+
+fn covered() -> rb_market::analyst::Analysts {
+    use rb_market::analyst::*;
+    let forecast = |day: &str, eps| Forecast { day: day.into(), end: "2027-01-31".into(), eps: Some(eps), ..Default::default() };
+    let report = |end: &str, expected, actual| Report { end: end.into(), day: None, expected: Some(expected), actual: Some(actual) };
+    let rating = |firm: &str, action: &str| Rating {
+        day: "2026-12-18".into(), firm: firm.into(), action: action.into(), from: "Hold".into(), to: "Buy".into(),
+        target: Some(150.0), target_before: Some(120.0),
+    };
+    Analysts {
+        day: "2026-12-25".into(),
+        price: Some(100.0),
+        consensus: "buy".into(),
+        analysts: Some(59),
+        target: Target { low: Some(80.0), mean: Some(130.0), high: Some(150.0), ..Default::default() },
+        next_report: Some("2027-02-24".into()),
+        next_report_guessed: true,
+        currency: "USD".into(),
+        estimates: vec![Estimate { period: "0q".into(), end: "2027-01-31".into(), eps: Some(2.87), revenue: Some(130.4e9), ..Default::default() }],
+        votes: vec![Votes { ago: 0, counts: [11, 40, 12, 2, 0] }],
+        ratings: vec![rating("Tigress", "up"), rating("Evercore", "init")],
+        history: History {
+            forecasts: vec![forecast("2026-12-01", 2.7), forecast("2026-12-20", 2.8)],
+            reports: vec![report("2026-07-31", 2.0, 2.2), report("2026-10-31", 2.5, 2.4)],
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn notes_are_read_and_searched() {
+    let mut s = Screens::open("AAPL", Page::Notes);
+    assert!(s.has("Notes, annual") && s.has("The rate was 16%."));
+    assert!(!s.has("INCOME TAXES"), "the title is shown once");
+    s.harness.get_all_by_label("Leases").next().unwrap().click();
+    s.settle();
+    assert!(s.has("$1,824") && s.has("Lease liabilities"));
+    s.click("Open at sec.gov");
+    assert!(matches!(s.events().last(), Some(Event::OpenLink(url)) if url == "https://www.sec.gov/notes"));
+    s.harness.get_by_label("Find in the notes").focus();
+    s.settle();
+    s.harness.get_by_label("Find in the notes").type_text("16%");
+    s.settle();
+    assert!(s.has("The rate was 16%.") && !s.has("Leases"));
+    s.click("Quarterly report");
+    assert!(s.has("Notes, quarterly"));
+}
+
+#[test]
+fn analysts_are_shown_as_yahoos() {
+    use rb_market::analyst::{Failed, Slot};
+    let mut s = Screens::open("AAPL", Page::Analysts);
+    assert!(s.has("Reading analyst data"));
+    let screens = &mut s.harness.state_mut().0;
+    assert_eq!(screens.analysts_wanted().as_deref(), Some("US:AAPL"));
+    screens.set_analysts(Some(Slot::Ready(std::sync::Arc::new(covered()))), false);
+    s.settle();
+    for words in ["not the SEC", "Consensus Buy", "Average target 130", "Against the price +30.0%", "Next report (estimated) 2027-02-24",
+        "51 buy · 12 hold · 2 sell", "1 of 2 beat", "Quarter ending 2027-01-31 2.87"] {
+        assert!(s.has(words), "{words}");
+    }
+    s.click("Show targets on the chart");
+    assert!(s.events().contains(&Event::AnalystLines(true)));
+    s.click("Rating changes");
+    assert!(s.has("Tigress") && s.has("Upgrade") && s.has("New coverage"));
+    s.click("CSV");
+    assert!(s.events().iter().any(|e| matches!(e, Event::SaveCsv { name, text } if name == "AAPL-ratings.csv" && text.contains("Tigress"))));
+    s.click("Expected vs actual");
+    assert!(s.has("2026-10-31"));
+
+    s.harness.state_mut().0.set_analysts(Some(Slot::Failed(Failed::NoCoverage)), false);
+    s.settle();
+    assert!(s.has("No analyst coverage"));
+    s.harness.state_mut().0.set_analysts(Some(Slot::Failed(Failed::Limited)), false);
+    s.settle();
+    s.click("Retry");
+    assert!(s.events().contains(&Event::RefreshAnalysts("US:AAPL".into())));
 }

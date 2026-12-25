@@ -47,6 +47,7 @@ struct Before {
     twelve: rb_core::twelve::TwelveSettings,
     sec: rb_core::settings::SecContact,
     marks_off: bool,
+    analyst_lines: bool,
     keys: rb_core::keys::KeyBinds,
     lang: String,
     /// The strategy signal webhook: on, its address and its message.
@@ -116,6 +117,7 @@ pub fn open(app: &mut App, page: &str) {
         twelve: s.twelve_data.clone(),
         sec: s.sec_contact.clone(),
         marks_off: s.edgar_marks_off,
+        analyst_lines: s.analyst_lines,
         keys: s.keys.clone(),
         lang: lang.clone(),
         hook: (s.auto_trade.signal_hook, s.auto_trade.signal_webhook.clone(), s.auto_trade.signal_message.clone()),
@@ -158,6 +160,7 @@ fn close(app: &mut App, keep: bool) {
         s.twelve_data = b.twelve;
         s.sec_contact = b.sec;
         s.edgar_marks_off = b.marks_off;
+        s.analyst_lines = b.analyst_lines;
         s.keys = b.keys;
         (s.auto_trade.signal_hook, s.auto_trade.signal_webhook, s.auto_trade.signal_message) = b.hook;
         s.order_confirm = b.confirms;
@@ -562,6 +565,7 @@ fn data_page(app: &mut App, ui: &mut Ui) {
     let mut marks = !app.m.set.edgar_marks_off;
     check(ui, &mut marks, "EDGAR 标记");
     app.m.set.edgar_marks_off = !marks;
+    check(ui, &mut app.m.set.analyst_lines, "分析师目标价");
     section(ui, "A 股数据源");
     let s = &mut app.m.set;
     row(ui, "A 股数据源", |ui| {

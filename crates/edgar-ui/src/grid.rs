@@ -24,6 +24,7 @@ fn width(kind: ColumnType, key: &str) -> (f32, f32) {
     match kind {
         ColumnType::Date => (96.0, 0.0),
         ColumnType::DateTime => (128.0, 0.0),
+        ColumnType::Bool if key == "subtotal" => (136.0, 0.0),
         ColumnType::Bool => (70.0, 0.0),
         ColumnType::Int if key == "rank" => (56.0, 0.0),
         k if k.is_numeric() => (104.0, 0.0),
@@ -82,6 +83,10 @@ impl EdgarUi {
         let columns = shown(d);
         ui.horizontal(|ui| {
             ui.label(text::rich(tf!("%d 行", d.rows.len()), 12.0, 400, k.muted));
+            // Taiwan dollars beside no word of it would be read as US dollars.
+            if let Some(currency) = d.currency.as_deref().filter(|_| d.columns.iter().any(|c| c.kind == ColumnType::Money)) {
+                ui.label(text::rich(currency, 12.0, 400, k.muted));
+            }
             data::quality(ui, k, &[d]);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(Button::new("CSV").icon(icons::CSV)).clicked() {
@@ -138,7 +143,8 @@ impl EdgarUi {
                         let ink = match cell.as_f64() {
                             _ if cell.is_null() => k.muted,
                             _ if column.key == "ticker" => k.accent,
-                            Some(v) if column.key.starts_with("share_change") => k.move_color(v),
+                            Some(0.0) => k.text,
+                            Some(v) if column.key.starts_with("share_change") || matches!(column.key.as_str(), "surprise" | "target_change") => k.move_color(v),
                             _ => k.text,
                         };
                         if !right(column) {

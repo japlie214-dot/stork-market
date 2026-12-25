@@ -230,6 +230,9 @@ pub struct Settings {
     /// Hides the marks of EDGAR's events above the time axis.
     #[serde(rename = "EdgarMarksOff", skip_serializing_if = "no")]
     pub edgar_marks_off: bool,
+    /// Draws the analysts' price targets on a US stock's chart.
+    #[serde(rename = "AnalystLines", skip_serializing_if = "no")]
+    pub analyst_lines: bool,
     /// The keys the user bound to commands in place of theirs.
     #[serde(rename = "Keys", skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: KeyBinds,

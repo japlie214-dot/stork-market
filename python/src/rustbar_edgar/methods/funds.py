@@ -63,7 +63,7 @@ def fund(ctx: Context, company: str) -> Any:
     from edgar.funds import find_fund
 
     wanted = company.strip().upper()
-    if not objects._FUND_ID.match(wanted):
+    if not objects.is_fund(wanted):
         wanted = str(companies.resolve_cik(company))
     found = find_fund(wanted)
     if found is None:
@@ -157,7 +157,7 @@ def fund_holdings(ctx: Context, company: str | None, accession: str | None,
               if net and v is not None and p is not None and abs(v / net * 100 - p) > 0.05)
     totals.check({"name": "holding percentages agree with net assets", "row": "1",
                   "ok": off == 0, "difference": off})
-    if company and not objects._FUND_ID.match(company.strip().upper()) and not accession:
+    if company and not accession and not objects.is_fund(company.strip().upper()):
         totals.warn("A registrant can have many series; this is the newest report filed. "
                     "Name a fund ticker or series id for a particular fund.")
 
@@ -225,14 +225,24 @@ def fund_report(ctx: Context, company: str | None, accession: str | None) -> Any
     report = objects.parsed(filing, FundShareholderReport.from_filing)
     about = _context(filing)
     title = values.clean_text(report.fund_name) or "Fund"
+    shares = report.share_classes
+    # One filing can report on many funds: asked for by ticker, only the one is shown.
+    wanted = (company or "").strip().upper()
+    own = [s for s in shares if (s.class_ticker or "").strip().upper() == wanted]
+    # The figures of the whole report are its first fund's.
+    alone = not own or len(shares) == len(own)
+    if not alone:
+        shares = own
+        title = values.clean_text(own[0].class_name) or title
     # XBRL "pure" values are fractions already.
     summary = _one("fund", title, {
-        "fund": title, "report_type": report.report_type, "net_assets": report.net_assets,
-        "portfolio_turnover": report.portfolio_turnover,
+        "fund": title, "report_type": report.report_type,
+        "net_assets": report.net_assets if alone else None,
+        "portfolio_turnover": report.portfolio_turnover if alone else None,
     }, about, currency="USD",
         types={"net_assets": "money", "portfolio_turnover": "percent"})
     classes, returns, holdings = [], [], []
-    for share in report.share_classes:
+    for share in shares:
         head = {"class": share.class_name, "ticker": share.class_ticker}
         classes.append({**head, "expense_ratio": share.expense_ratio_pct,
                         "expenses_paid": share.expenses_paid_amt,
@@ -242,6 +252,9 @@ def fund_report(ctx: Context, company: str | None, accession: str | None) -> Any
                      "inception_date": r.inception_date} for r in share.annual_returns]
         holdings += [{**head, "holding": h.name, "of_net_assets": h.pct_of_nav,
                       "of_investments": h.pct_of_total_inv} for h in share.holdings]
+    if not alone:
+        summary.warn("The filing reports on several funds; its net assets and turnover are "
+                     "not told apart by fund, so they are left out.")
     out = {"fund": summary}
     for name, rows, types in (
         ("share_classes", classes, {"expense_ratio": "percent", "expenses_paid": "money",

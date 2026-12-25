@@ -108,7 +108,10 @@ def _one_vintage(data: CompanyData, cells: dict[str, Cell]) -> None:
 def _derive(data: CompanyData, statement: str, row: Row) -> None:
     cells = row.cells
     if statement == "income":
-        _fill(row, "gross_profit", (("revenue", 1), ("cost_of_revenue", -1)))
+        _insurer(row)
+        # An insurer's cost of revenue is that of the goods it sells beside its policies.
+        if not any(c.startswith("us-gaap:PolicyholderBenefitsAndClaimsIncurred") for c in data.concepts):
+            _fill(row, "gross_profit", (("revenue", 1), ("cost_of_revenue", -1)))
     elif statement == "cash_flow":
         _fill(row, "free_cash_flow",
               (("operating_cash_flow", 1), ("capital_expenditures", -1)))
@@ -125,6 +128,19 @@ def _derive(data: CompanyData, statement: str, row: Row) -> None:
               (("total_liabilities_and_equity", 1), ("total_equity", -1), ("temporary_equity", -1)),
               ("temporary_equity",))
         _total_debt(data, row)
+
+
+_BENEFITS = "us-gaap:BenefitsLossesAndExpenses"
+
+
+def _insurer(row: Row) -> None:
+    """MetLife tags its adjusted earnings, a figure of a note, as operating income."""
+    cells = row.cells
+    revenue, costs, shown = (cells.get(k) for k in ("revenue", "costs_and_expenses", "operating_income"))
+    if (revenue and costs and shown and costs.concept == _BENEFITS
+            and abs(revenue.value - costs.value - shown.value) > 0.01 * abs(revenue.value)):  # type: ignore[operator]
+        del cells["operating_income"]
+        row.gaps["operating_income"] = ("never_tagged", ())
 
 
 def _total_debt(data: CompanyData, row: Row) -> None:
@@ -319,6 +335,9 @@ def _emit(
                       cells=_told(table, data, row, keys, period))
     if data.lag:
         table.warn(data.lag)
+    if data.read:
+        table.cleaned("read_from_filing", len(data.read), "SEC's data feed lacks them, so their "
+                      f"figures come from the filings themselves: {', '.join(data.read)}")
     table.cleaned("dedupe", data.collapsed, "repeated facts of the company collapsed to one")
     table.cleaned("restated", restated, "cells a later filing changed")
     table.cleaned("derived", derived, "cells computed from reported figures")
@@ -872,6 +891,9 @@ def key_stats(ctx: Context, company: str) -> Dataset:
     src = [i for a in accessions if (i := data.source(table, a)) is not None]
     if data.lag:
         table.warn(data.lag)
+    if data.read:
+        table.cleaned("read_from_filing", len(data.read), "SEC's data feed lacks them, so their "
+                      f"figures come from the filings themselves: {', '.join(data.read)}")
     table.add_row(head.key, values, src=src,
                   flags={k: cells[k].flags for k in keys if k in cells and cells[k].flags},
                   cells=_told(table, data, Row(head.key, head.start, head.end, cells, gaps),

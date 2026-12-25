@@ -5,6 +5,7 @@
 
 // The shared modules.
 pub mod adjustment;
+pub mod analyst;
 pub mod ashare;
 pub mod binance;
 pub mod book;

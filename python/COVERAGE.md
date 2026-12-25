@@ -9,16 +9,16 @@ No document was checked live: www.sec.gov is off limits while developing.
 | 1-A | none | offerings | offerings: offline tests in test_owners_events.py |
 | 1-K | none | offerings | offerings: offline tests in test_owners_events.py |
 | 10-D | TenD | abs | abs: recorded ABS-EE asset data, not live; the 10-D report page not checked |
-| 10-K | TenK | auditor, financials, segments | auditor: offline tests in test_owners_events.py; financials: offline tests in test_filer_shapes.py, test_financials.py; segments: offline tests in test_financials.py |
-| 10-Q | TenQ | financials, segments | financials: offline tests in test_filer_shapes.py, test_financials.py; segments: offline tests in test_financials.py |
+| 10-K | TenK | auditor, financials, notes, segments | auditor: offline tests in test_owners_events.py; financials: offline tests in test_filer_shapes.py, test_financials.py; notes: not checked; segments: offline tests in test_financials.py |
+| 10-Q | TenQ | financials, notes, segments | financials: offline tests in test_filer_shapes.py, test_financials.py; notes: not checked; segments: offline tests in test_financials.py |
 | 13F-HR | ThirteenF | institution | institution: offline tests in test_owners_events.py |
 | 144 | Form144 | planned_sales | planned_sales: offline tests in test_owners_events.py |
-| 20-F | TwentyF | auditor, financials, segments | auditor: offline tests in test_owners_events.py; financials: offline tests in test_filer_shapes.py, test_financials.py; segments: offline tests in test_financials.py |
+| 20-F | TwentyF | auditor, financials, notes, segments | auditor: offline tests in test_owners_events.py; financials: offline tests in test_filer_shapes.py, test_financials.py; notes: not checked; segments: offline tests in test_financials.py |
 | 24F-2NT | FundFeeNotice | form_data | form_data: recorded D, C and MA-I filings; other objects not checked one by one |
 | 253G2 | none | offerings | offerings: offline tests in test_owners_events.py |
 | 3 | Form3 | insiders | insiders: offline tests in test_owners_events.py |
 | 4 | Form4 | insiders | insiders: offline tests in test_owners_events.py |
-| 40-F | FortyF | auditor, financials | auditor: offline tests in test_owners_events.py; financials: offline tests in test_filer_shapes.py, test_financials.py |
+| 40-F | FortyF | auditor, financials, notes | auditor: offline tests in test_owners_events.py; financials: offline tests in test_filer_shapes.py, test_financials.py; notes: not checked |
 | 424B1 | Prospectus424B | offerings | offerings: offline tests in test_owners_events.py |
 | 424B2 | Prospectus424B | offerings | offerings: offline tests in test_owners_events.py |
 | 424B3 | Prospectus424B | offerings | offerings: offline tests in test_owners_events.py |
