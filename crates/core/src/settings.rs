@@ -29,6 +29,8 @@ use crate::{
     notes::ChartNote,
     paper::{PAPER_DEFAULT_CAPITAL, new_paper_account},
     paper_live::PaperSettings,
+    outlook::OutlookPrefs,
+    rupiah::RupiahPrefs,
     screener::ScreenerPrefs,
     strategy_live::{AutoRunSettings, DEFAULT_SIGNAL_MESSAGE},
     style::{HexColor, Style, default_style},
@@ -162,6 +164,10 @@ pub struct Settings {
     pub search_exchange: String,
     #[serde(rename = "Screener", skip_serializing_if = "is_default")]
     pub screener: ScreenerPrefs,
+    #[serde(rename = "Rupiah", skip_serializing_if = "is_default")]
+    pub rupiah: RupiahPrefs,
+    #[serde(rename = "Outlook", skip_serializing_if = "is_default")]
+    pub outlook: OutlookPrefs,
     #[serde(rename = "Market", skip_serializing_if = "is_default")]
     pub market: MktPrefs,
     #[serde(rename = "WatchSort", skip_serializing_if = "is_default")]

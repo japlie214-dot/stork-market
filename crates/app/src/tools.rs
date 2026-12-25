@@ -14,6 +14,10 @@ use crate::app::App;
 pub struct ToolsUi {
     /// The minutes of a day open over the chart.
     pub intra: Option<rb_core::intraday::Intraday>,
+    /// The column range and risk is ordered by.
+    pub outlook_sort: Option<rb_ui::kit::Sort>,
+    /// Which of the numbers of chains is shown.
+    pub stables_shown: usize,
 }
 
 /// The prices of the alerts watching `sym`.
@@ -50,9 +54,12 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
     if ui.add(MenuItem::new(t("模拟交易")).checked(app.m.set.paper.on)).clicked() {
         app.m.toggle_paper();
     }
-    let items: [(&str, rb_ui::kit::Icon, &str); 6] = [
+    let items: [(&str, rb_ui::kit::Icon, &str); 9] = [
         ("技术扫描器", icons::SCREENER, "screener"),
         ("市场热力图", icons::MARKET_MAP, "market-map"),
+        ("价格区间与风险", icons::RULER, ""),
+        ("稳定币", icons::LAYERS, ""),
+        ("印尼盾比价", icons::SWITCH, ""),
         ("交易笔记", icons::NOTES, "notes"),
         ("品种新闻", icons::NEWS, ""),
         ("财经日历", icons::CALENDAR, ""),
@@ -61,6 +68,9 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
     for (label, icon, id) in items {
         if ui.add(keyed(MenuItem::new(t(label)).icon(icon), id)).clicked() {
             match label {
+                "价格区间与风险" => app.m.open_outlook(),
+                "稳定币" => app.m.open_stables(),
+                "印尼盾比价" => app.m.open_rupiah(),
                 "交易笔记" => app.m.open_notes(),
                 "技术扫描器" => app.m.open_screener(),
                 "市场热力图" => app.m.open_market_map(),
@@ -144,6 +154,9 @@ pub fn dialogs(app: &mut App, ctx: &egui::Context) {
     crate::notes::dialog(app, ctx);
     crate::share::dialog(app, ctx);
     crate::screener::dialog(app, ctx);
+    crate::rupiah::dialog(app, ctx);
+    crate::stables::dialog(app, ctx);
+    crate::outlook::dialog(app, ctx);
     crate::news::dialog(app, ctx);
     crate::calendar::dialog(app, ctx);
     crate::marketmap::dialog(app, ctx);

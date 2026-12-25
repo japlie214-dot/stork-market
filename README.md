@@ -11,6 +11,9 @@ It is a port of [OpenBar](https://github.com/margbug01/OpenBar) (Go, MIT) with E
 
 - Live charts for crypto, US stocks and more, several to a window, with drawings, alerts and replay
 - Order flow: order book, footprint, volume delta
+- Range & risk: a price against its usual range, its expected move, and how often it really moved that far
+- Stablecoins by chain: how much each holds, how that changes, what the chain earns, and whether each coin keeps its peg (DefiLlama)
+- What rupiah buys: USDT, USDC, BTC and ETH ranked by what an amount gets after Tokocrypto's fees
 - Pine Script indicators and strategies, with an editor
 - Company pages: statements, ratios and a comparison of several companies. Point at a figure to see the
   filing it is from, what it was before a restatement, or why it is blank

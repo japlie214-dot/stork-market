@@ -405,6 +405,7 @@ impl Model {
         self.stop_watch.clear();
         self.watch_seq += 1;
         self.close_screener();
+        self.close_rupiah();
         self.stop_order_book();
         self.stop_gex();
         self.stop_local_api();
