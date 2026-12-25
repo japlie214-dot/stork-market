@@ -276,7 +276,9 @@ def _why_blank(data: CompanyData, row: Row, key: str, period: str) -> dict:
         concepts = [data.concepts.get(c) for c in line.concepts] if line else []
         periods = {p for units in concepts if units for by_period in units.values()
                    for p in by_period}
-        if not periods:
+        if key in data.unstated:
+            reason = "not_on_statement"
+        elif not periods:
             reason = "never_tagged"
         elif period != "annual" and line.kind not in ("instant", "begin", "end") and any(
             start and start <= row.end <= end and (end - start).days > 300

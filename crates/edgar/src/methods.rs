@@ -31,6 +31,8 @@ methods! {
     /// `period`: annual, quarterly, ttm.
     financials(company, statement, period);
     ratios(company);
+    /// The figures of a statement held against the filings' own XML.
+    verify(company, statement, period);
     segments(company);
     facts(company);
     concept(company, concept);

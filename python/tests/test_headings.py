@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from edgar.earnings import EarningsRelease
 
 from rustbar_edgar.clean import headings
-from rustbar_edgar.methods.events import release_tables
+from rustbar_edgar.methods.events import _COUNT, release_tables
 
 
 def _read(html):
@@ -64,3 +64,48 @@ def test_units_of_each_figure():
         ("2026", -430e6, "amount"), ("2026", -0.67, "per_share"),
         ("2025", -325e6, "amount"), ("2025", -0.49, "per_share"), ("% Change", -0.32, "percentage")]
     assert rows["Operating margin"][0] == ("2026", 0.193, "percentage")
+
+
+def _heads(table):
+    return [[(f.number, f.heading) for f in line] for _, line in table]
+
+
+def test_hidden_cells_take_no_room():
+    # Coca-Cola's: three cells not shown stand before the last figure.
+    hidden = '<td colspan="3" style="display:none"></td>' * 3
+    (table,) = _read("<table>" + _row("", "Tax rate", "Net income") +
+                     f"<tr><td>Reported</td><td>16.1%</td>{hidden}<td>$4,009</td></tr></table>")
+    assert _heads(table) == [[(16.1, "Tax rate"), (4009, "Net income")]]
+
+
+def test_footnotes_numbers_are_no_figures():
+    # Caterpillar's: a 2 of its own cell after the adjustment, and the notes beneath.
+    body = ("<table>" + _row("", "2026", "Adjustments", "") + _row("Cost of goods sold", "11,673", "(2)", "2")
+            + _row("Profit", "3,287", "5", "") + "</table>")
+    notes = "<table>" + _row("1", "Elimination of revenues.") + _row("2", "Elimination of expenses.") + "</table>"
+    (table,) = _read(body + "<p>Notes</p>" + notes)
+    assert _heads(table) == [[(11673, "2026"), (-2, "Adjustments")], [(3287, "2026"), (5, "Adjustments")]]
+
+
+def test_a_table_is_of_the_period_said_over_it():
+    single = "<table>" + _row("Lease expirations", "274") + _row("Vacant dispositions", "(58)") + "</table>"
+    (table,) = _read("<p>Activity for the three months ended September 30, 2026:</p>" + single)
+    assert _heads(table)[0] == [(274, "for the three months ended September 30, 2026")]
+    split = "<table>" + _row("", "Consolidated", "Financial") + _row("Sales", "9", "7") + "</table>"
+    (table,) = _read("<p>For the Three Months Ended September 30, 2026</p>" + split)
+    assert _heads(table)[0][0] == (9, "For the Three Months Ended September 30, 2026 - Consolidated")
+
+
+def test_things_counted_are_not_money():
+    def read(html):
+        out = release_tables(EarningsRelease(SimpleNamespace(content=html, document="x.htm")), html)
+        return {label: [(n, k) for _, n, k in cells] for label, cells in out[0]["rows"]}
+    rows = read("<html><body><table>" + _row("(in millions)", "2026", "2025") + _row("Sales", "$354", "$312")
+                + _row("Operating income", "100", "90") + _row("Employees", "81", "80")
+                + _row("Equipment on operating leases", "7,400", "7,600")
+                + _row("% Change", "7", "3") + "</table></body></html>")
+    assert rows["Employees"] == [(81, "number"), (80, "number")]
+    assert rows["Equipment on operating leases"][0] == (7.4e9, "amount")
+    assert rows["% Change"] == [(0.07, "percentage"), (0.03, "percentage")]
+    assert _COUNT.search("Full-time equivalent employees (at quarter end)")
+    assert not _COUNT.search("Funds receivable and amounts held for customers")

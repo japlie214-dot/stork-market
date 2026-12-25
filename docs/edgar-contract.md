@@ -54,7 +54,7 @@ per_share url`. A method that returns several tables answers
 Financial tables also say it figure by figure, in a row's `cells`: `src` the
 filings that state the value (of a computed one, all it is made of), `concept`
 where it is not the column's, `first` and `first_src` what was first reported
-when a later filing changed it. A blank has `why` instead: `never_tagged`,
+when a later filing changed it. A blank has `why` instead: `never_tagged`, `not_on_statement` (looked for in the company's own statement),
 `not_this_period`, `only_yearly`, `needs_parts` (with `needs`), `bases_differ`,
 `superseded`, `base_not_positive`,
 and of total debt `no_borrowings_listed` (nothing borrowed is listed for the
@@ -135,12 +135,14 @@ Every kind of data edgartools reads has a method. `company` is a ticker, CIK or 
   `full_text_search`, `forms` (what is supported)
 - Financials: `financials` (statement: income | balance | cash_flow | equity |
   comprehensive; period: annual | quarterly | ttm; view: standard | as_reported |
-  as_first_reported), `ratios`, `segments`, `facts`, `concept`, `frames`
+  as_first_reported), `verify` (statement, period: each figure of the newest three filings
+  against their own XML, read a second time without edgartools; result: match | differs |
+  absent | calculated), `ratios`, `segments`, `facts`, `concept`, `frames`
   (one concept, all companies, one period), `notes` (the notes of the newest annual
   or quarterly report as markdown sections, then the footnotes on single figures), `key_stats` (latest figures, for a panel)
 - Owners: `insiders` (3, 4, 5), `planned_sales` (144), `institution` (13F holdings
   and changes), `large_holders` (13D, 13G)
-- Events: `events` (8-K, 6-K by item), `earnings` (releases and their tables),
+- Events: `events` (8-K, 6-K by item), `earnings` (releases and their tables; `confirmed` is when a report with the same tagged figure was filed),
   `offerings` (S-1, S-3, 424B, Reg A, Reg CF, D), `tender_offers`, `correspondence`
 - Governance: `proxy` (DEF 14A: pay, pay against performance, votes), `auditor`
 - Funds: `fund` (series, classes), `fund_holdings` (N-PORT), `fund_census` (N-CEN),

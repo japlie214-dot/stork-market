@@ -16,7 +16,7 @@ from test_financials import FILERS, sec, statement  # noqa: F401
 
 FIXTURES = Path(__file__).parent / "fixtures/financials"
 PERIOD = {"period", "period_start", "period_end"}
-WHY = {"never_tagged", "not_this_period", "only_yearly", "needs_parts", "bases_differ",
+WHY = {"never_tagged", "not_on_statement", "not_this_period", "only_yearly", "needs_parts", "bases_differ",
        "superseded", "base_not_positive"}
 
 

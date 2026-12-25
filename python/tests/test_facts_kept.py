@@ -23,6 +23,7 @@ def test_companies_asked_for_together_are_each_read_once(monkeypatch):
     monkeypatch.setattr(data, "_lag", lambda *_: None)
     monkeypatch.setattr(data, "_absent", lambda *_: [])
     monkeypatch.setattr(data, "_costs_by_product", lambda *_: [])
+    monkeypatch.setattr(data, "_own_spending", lambda *_: ([], True))
     asks = [threading.Thread(target=data.load, args=(Context(), str(c)))
             for _ in range(4) for c in (1, 2, 3)]
     for ask in asks:

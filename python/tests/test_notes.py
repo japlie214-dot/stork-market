@@ -74,3 +74,27 @@ def test_sections_name_the_lines_they_are_about_and_the_marks():
         ("note-1", "Debt and borrowings"), ("marks", "Footnotes on single figures")]
     assert sections[0][2] == "→ Commercial paper\n\nWe owe 5."
     assert "| Revenues (Eliquis) | 2026-03-31 | 3,421,000,000 |" in sections[1][2]
+
+
+def test_an_older_report_is_read_when_asked_for(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from rustbar_edgar.context import Context
+    from rustbar_edgar.errors import ServiceError
+    from rustbar_edgar.methods import notes
+
+    monkeypatch.setattr(notes.guard, "documents_allowed", lambda: True)
+    monkeypatch.setattr(notes.companies, "resolve", lambda _: SimpleNamespace(cik=1))
+    monkeypatch.setattr(notes.companies, "entity_of", lambda _: {"name": "Test"})
+    old = SimpleNamespace(cik=1, form="10-K", accession_no="0000000001-15-000001", filing_date="2015-02-01")
+    monkeypatch.setattr(notes.provenance, "get_filing", lambda _: old)
+    monkeypatch.setattr(Context, "cached", lambda *_: [["note-1", "Leases", "Text"]])
+    got = notes.notes(Context(), "x", "annual", "0000000001-15-000001")
+    assert got["document"]["source"]["filed"] == "2015-02-01"
+    with pytest.raises(ServiceError):  # a 10-K is no quarterly report
+        notes.notes(Context(), "x", "quarterly", "0000000001-15-000001")
+    old.cik = 2
+    with pytest.raises(ServiceError):  # nor another company's
+        notes.notes(Context(), "x", "annual", "0000000001-15-000001")

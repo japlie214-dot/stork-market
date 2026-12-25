@@ -14,7 +14,7 @@ from rustbar_edgar import cache, company as companies, filings as provenance, gu
 from rustbar_edgar.clean import names, prose, values
 from rustbar_edgar.context import Context
 from rustbar_edgar.dataset import document
-from rustbar_edgar.errors import ServiceError, no_data
+from rustbar_edgar.errors import ServiceError, no_data, not_found
 from rustbar_edgar.registry import Param, method
 
 _FORMS = {"annual": ["10-K", "20-F", "40-F"], "quarterly": ["10-Q"]}
@@ -119,11 +119,12 @@ def note_sections(notes: Any, xbrl: Any) -> list[tuple[str, str, str]]:
     params=[
         Param("company", "company", required=True, description="ticker, CIK or name"),
         Param("period", default="annual", choices=("annual", "quarterly")),
+        Param("accession", "accession", description="this report instead of the newest"),
     ],
     forms=["10-K", "10-Q", "20-F", "40-F"],
     cache=cache.LIST,
 )
-def notes(ctx: Context, company: str, period: str) -> dict[str, object]:
+def notes(ctx: Context, company: str, period: str, accession: str | None = None) -> dict[str, object]:
     if not guard.documents_allowed():
         raise ServiceError(
             "identity",
@@ -135,8 +136,13 @@ def notes(ctx: Context, company: str, period: str) -> dict[str, object]:
 
     found = companies.resolve(company)
     name = companies.entity_of(found)["name"]
-    listed = found.get_filings(form=_FORMS[period], amendments=False, trigger_full_load=False)
-    filing = None if listed is None else listed.latest()
+    if accession:
+        filing = provenance.get_filing(accession)
+        if filing.cik != found.cik or filing.form.partition("/")[0] not in _FORMS[period]:
+            raise not_found(f"{accession} is no {' or '.join(_FORMS[period])} of {name}")
+    else:
+        listed = found.get_filings(form=_FORMS[period], amendments=False, trigger_full_load=False)
+        filing = None if listed is None else listed.latest()
     if filing is None:
         raise no_data(f"{name} has no {' or '.join(_FORMS[period])}")
     ctx.progress(1, 2, f"{filing.form} {names.accession(filing.accession_no)}")

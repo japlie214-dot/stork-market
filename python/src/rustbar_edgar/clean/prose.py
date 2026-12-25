@@ -84,7 +84,8 @@ def grid(table: Any) -> list[list[tuple[int, int, str]]]:
             continue
         at, cells, taken = 0, [], dict(held)
         for cell in line:
-            if _tag(cell) not in ("td", "th"):
+            # A cell that is not shown takes no room: Coca-Cola's tables have three in a row.
+            if _tag(cell) not in ("td", "th") or _HIDDEN.search(cell.get("style") or ""):
                 continue
             while taken.get(at):
                 at += 1

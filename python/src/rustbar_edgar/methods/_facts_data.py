@@ -13,12 +13,13 @@ from statistics import median
 from typing import Any
 
 from rustbar_edgar import company as companies, filings as provenance, guard
-from rustbar_edgar.clean import facts as factual, scale, splits as splitting
+from rustbar_edgar.clean import facts as factual, own_lines, scale, splits as splitting
 from rustbar_edgar.clean.calendar import FiscalCalendar
 from rustbar_edgar.clean.facts import subtotals
 from rustbar_edgar.clean.values import clean_text, parse_number, to_date
 from rustbar_edgar.context import Context
 from rustbar_edgar.errors import no_data
+from rustbar_edgar.methods._lines import CASH_FLOW
 
 log = logging.getLogger("rustbar_edgar")
 
@@ -60,6 +61,8 @@ class CompanyData:
     read: list[str] = field(default_factory=list)
     #: accession -> how many facts SEC's data has of it.
     counts: dict[str, int] = field(default_factory=dict)
+    #: Lines the company's own statement does not have: looked for there, not only in SEC's data.
+    unstated: frozenset[str] = frozenset()
     collapsed: int = 0
     restated: int = 0
     adjusted: int = 0
@@ -328,28 +331,148 @@ def _costs_by_product(found: Any, data: CompanyData) -> list[Any]:
     return reports[:1] + reports[3:4] + [f for f in recent if f.form == "10-Q"][:3]
 
 
-def _read_absent(ctx: Context, filings: list[Any]) -> tuple[list[factual.Fact], list[Any]]:
-    """``(facts, the filings they are from)`` of reports SEC's companyfacts lacks."""
+def _read_filing(ctx: Context, filing: Any) -> dict[str, list[list[Any]]] | None:
+    """A report's own figures and the lines of its investing section, read once for good."""
     from edgar.xbrl import XBRL
 
+    def build_one() -> dict[str, list[list[Any]]]:
+        xbrl = XBRL.from_filing(filing)
+        if xbrl is None:
+            raise ValueError("no XBRL")
+        return {
+            "facts": [[f.concept, f.value, f.end, f.start, f.unit, f.decimals, f.label, list(f.flags)]
+                      for f in facts_of(xbrl, "", "", filing.filing_date)],
+            "investing": [[x.concept, x.label, x.unit, [[a, b, v] for (a, b), v in x.spent.items()]]
+                          for x in own_lines.investing_lines(xbrl, _unit)],
+        }
+
+    ctx.progress(1, 3, f"{filing.form} {filing.filing_date}")
+    try:
+        return ctx.cached(["facts-of-filing", 3, filing.accession_no], build_one)
+    except Exception as exc:
+        ctx.check()
+        log.warning("Could not read %s: %s", filing.accession_no, exc)
+        ctx.no_store()
+        return None
+
+
+#: What SEC's data calls capital spending, when it has it.
+_CAPEX = tuple(c for c in {line.key: line for line in CASH_FLOW}["capital_expenditures"].concepts
+               if not c.startswith("own:"))
+_CASH = ("us-gaap:NetCashProvidedByUsedInOperatingActivities",
+         "ifrs-full:CashFlowsFromUsedInOperatingActivities")
+
+
+def _amounts(data: CompanyData, concepts: Iterable[str]) -> dict[tuple[date, date], float]:
+    """The first of ``concepts`` that has a figure, for each period."""
+    out: dict[tuple[date, date], float] = {}
+    for concept in concepts:
+        for (start, end), item in data.concepts.get(concept, {}).get(data.currency, {}).items():
+            if start and isinstance(item.fact.value, (int, float)):
+                out.setdefault((start, end), float(item.fact.value))
+    return out
+
+
+def _own_spending(ctx: Context, found: Any, data: CompanyData) -> tuple[list[factual.Fact], bool]:
+    """``(capital spending from the company's own lines, whether its statement has any)``.
+
+    Reads the annual reports of the years without a figure, three years apart as each
+    shows three, one more to where the standard name still was, and the newest quarters.
+    """
+    def years(amounts: Iterable[tuple[date, date]]) -> set[date]:
+        return {end for start, end in amounts if 340 <= (end - start).days <= 385}
+
+    known = _amounts(data, _CAPEX)
+    shown = years(_amounts(data, _CASH))
+    blank = shown - years(known)
+    if not shown or max(shown) not in blank:
+        return [], True
+    forms = ["10-K", "10-Q", "20-F", "40-F"]
+
+    def reports(everything: bool) -> list[Any]:
+        listed = found.get_filings(form=forms, amendments=False, trigger_full_load=everything)
+        return [listed.get_filing_at(i) for i in range(min(len(listed) if listed is not None else 0, 80))]
+
+    recent = reports(False)
+    annual = [f for f in recent if f.form != "10-Q"]
+    if len(annual) < min(len(blank), _OWN_REACH):
+        # A bank's thousand newest filings are a year of notes: the rest of its list has the reports.
+        recent = reports(True)
+        annual = [f for f in recent if f.form != "10-Q"]
+    quarters = [f for f in recent if f.form == "10-Q"][:3]
+    read: list[tuple[Any, list[own_lines.OwnLine]]] = []
+
+    def lines_of(filing: Any) -> list[own_lines.OwnLine]:
+        got = _read_filing(ctx, filing)
+        out = [own_lines.OwnLine(concept, label or "", {
+            (to_date(a), to_date(b)): v for a, b, v in spent}, unit)  # type: ignore[misc]
+            for concept, label, unit, spent in (got or {}).get("investing", [])
+            if unit == data.currency]
+        if out:
+            read.append((filing, out))
+        return out
+
+    left = set(blank)
+    for filing in annual[:_OWN_REACH]:
+        if not left:
+            break
+        period = to_date(filing.period_of_report) or to_date(filing.filing_date)
+        # Years a later report already showed need no reading again.
+        if period not in left and not any(abs((period - y).days) < 10 for y in left):
+            continue
+        lines = lines_of(filing)
+        left -= {end for line in lines for _, end in line.spent}
+        if lines and read[1:] and not own_lines.capital_spending(lines, known):
+            # The report after it shares two years, and may print the line plainly.
+            lines_of(annual[annual.index(filing) - 1])
+        if not lines and read:
+            break
+        if len(read) == 1 and not own_lines.capital_spending(lines, known):
+            # The newest report has no such line: a bank's or an insurer's need no more reading.
+            return [], False
+    for filing in quarters:
+        lines_of(filing)
+    if not read:
+        return [], True
+
+    proven: frozenset[str] = frozenset()
+    for _, lines in reversed(read):
+        if some := own_lines.proven(lines, known):
+            proven = frozenset(x.concept for x in some)
+            break
+    # A name one report prints plainly is the same line in the others: Shell's "Capital
+    # expenditure" is elsewhere only "purchase of other long-term assets".
+    named = frozenset(x.concept for _, lines in read
+                      for x in own_lines.capital_spending(lines, known, proven))
+    facts: list[factual.Fact] = []
+    for filing, lines in read:
+        chosen = (own_lines.capital_spending(lines, known, proven)
+                  or [x for x in lines if x.concept in named])
+        for start, end in {p for x in chosen for p in x.spent}:
+            if (start, end) in known:
+                continue
+            parts = [x for x in chosen if (start, end) in x.spent]
+            facts.append(factual.Fact(
+                "own:CapitalExpenditures", parse_number(sum(x.spent[start, end] for x in parts)), end, start,
+                unit=parts[0].unit, accession=filing.accession_no, form=filing.form,
+                filed=to_date(filing.filing_date), label=" + ".join(x.label for x in parts),
+                flags=("own_line", "derived") if len(parts) > 1 else ("own_line",)))
+    return facts, bool(facts)
+
+
+#: Annual reports looked through for lines of the company's own.
+_OWN_REACH = 16
+
+
+def _read_absent(ctx: Context, filings: list[Any]) -> tuple[list[factual.Fact], list[Any]]:
+    """``(facts, the filings they are from)`` of reports SEC's companyfacts lacks."""
     facts: list[factual.Fact] = []
     read = []
     for filing in filings:
-        def build_one(filing: Any = filing) -> list[list[Any]]:
-            xbrl = XBRL.from_filing(filing)
-            if xbrl is None:
-                raise ValueError("no XBRL")
-            return [[f.concept, f.value, f.end, f.start, f.unit, f.decimals, f.label, list(f.flags)]
-                    for f in facts_of(xbrl, "", "", filing.filing_date)]
-
-        ctx.progress(1, 3, f"{filing.form} {filing.filing_date}")
-        try:
-            rows = ctx.cached(["facts-of-filing", 2, filing.accession_no], build_one)
-        except Exception as exc:
-            ctx.check()
-            log.warning("Could not read %s: %s", filing.accession_no, exc)
-            ctx.no_store()
+        got = _read_filing(ctx, filing)
+        if got is None:
             continue
+        rows = got["facts"]
         facts += [
             factual.Fact(concept, value, to_date(end), to_date(start), unit=unit,  # type: ignore[arg-type]
                          accession=filing.accession_no, form=filing.form,
@@ -442,8 +565,16 @@ def load(ctx: Context, company: str) -> CompanyData:
         if parts:
             sums = [f for f in _read_absent(ctx, parts)[0] if "derived" in f.flags]
             if sums:
-                kept, data = data.read, build(found, facts, [*more, *sums])
+                more = [*more, *sums]
+                kept, data = data.read, build(found, facts, more)
                 data.read = kept
+        if guard.documents_allowed():
+            own, stated = _own_spending(ctx, found, data)
+            if own:
+                kept, data = data.read, build(found, facts, [*more, *own])
+                data.read = kept
+            elif not stated:
+                data.unstated = frozenset({"capital_expenditures"})
         data.lag = _lag(found, data)
         with _lock:
             _recent[cik] = (time.monotonic(), data)

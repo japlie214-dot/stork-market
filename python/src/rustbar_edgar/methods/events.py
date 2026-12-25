@@ -3,7 +3,10 @@ offers and SEC correspondence."""
 
 from __future__ import annotations
 
+import logging
 import re
+from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 from rustbar_edgar import cache, filings as provenance
@@ -11,7 +14,10 @@ from rustbar_edgar.clean import amendments, headings, names, values
 from rustbar_edgar.context import Context
 from rustbar_edgar.dataset import Column, Dataset, datasets
 from rustbar_edgar.methods import _docs
+from rustbar_edgar.methods._facts_data import load
 from rustbar_edgar.registry import Param, method
+
+log = logging.getLogger("rustbar_edgar.events")
 
 _COMPANY = Param("company", "company", required=True, description="ticker, CIK or name")
 
@@ -139,6 +145,14 @@ def _is_percent(heading: str | None, shown: list[str], column: int) -> bool:
 
 _PER_SHARE = re.compile(r"\bper\b.{0,60}\bshares?\b|\bEPS\b|/share", re.I)
 
+#: Lines that count things in a table of money.
+_COUNT = re.compile(
+    r"^(?:number of|#)|^(?:(?:total|average|net|new|active|full-time(?: equivalent)?|global|worldwide|paid|desktop"
+    r"|online|company-operated|franchised|ending|funded)\s+)*(?:employees|headcount|stores|warehouses|restaurants|hotels"
+    r"|rooms|units|customers|subscribers|members|vehicles|deliveries|households|trading days)"
+    r"\b(?:\s*[(,].*|\s+(?:at|as of|in operation)\b.*|\s*\d)?$", re.I)
+#: Ratios insurers and banks give in percent without its sign.
+_RATIO = re.compile(r"\b(?:combined|loss|expense|efficiency|payout|tier 1|capital|overhead|coverage) ratio\b", re.I)
 _SHARE_COUNT = re.compile(r"shares? used|(?:weighted|average|diluted|basic).{0,40}\bshares\b(?! ?\()", re.I)
 
 
@@ -146,6 +160,9 @@ def _release_rows(table: Any, lines: headings.Table, same: dict[int, int]) -> li
     """The figures of one table of a release, each under the words that stand over it."""
     from edgar.earnings import _classify_row_type
 
+    # A table with no sign of money, nor a word of its unit, counts things: Realty Income's
+    # 188 properties are not 188 millions, whatever the release says of other tables.
+    counts = not lines.money and lines.scale is None
     # Cents in a table of whole millions are dollars a share.
     texts = [f.text for _, figures in lines for f in figures if f.number]
     rates = bool(re.match(r"\s*(?:percent(?:age)?|%)\s+change", table.title or "", re.I))
@@ -165,9 +182,11 @@ def _release_rows(table: Any, lines: headings.Table, same: dict[int, int]) -> li
                 continue
             number, unit = figure.number, kind.name.lower()
             cents = bool(re.search(r"\.\d\d(?!\d)", figure.text))
-            if re.search(r"\bbps\b|basis points?", figure.text, re.I):
+            if re.search(r"\bbps\b|basis points?", f"{figure.text} {figure.heading or ''}", re.I):
                 number, unit = number / 10_000, "percentage"
             elif _is_percent(figure.heading, shown, column) or (rates and "$" not in figure.text):
+                number, unit = number / 100, "percentage"
+            elif (re.search(r"%|\bpercent", label or "", re.I) or _RATIO.search(label or "")) and abs(number) <= 1000 and "$" not in figure.text:
                 number, unit = number / 100, "percentage"
             elif _SHARE_COUNT.search(label or ""):
                 unit = "shares"
@@ -182,6 +201,8 @@ def _release_rows(table: Any, lines: headings.Table, same: dict[int, int]) -> li
             elif unit == "per_share" and not cents and (
                     "amount" in (figure.heading or "").lower() or not _PER_SHARE.search(label or "")):
                 unit = "amount"
+            if unit == "amount" and "$" not in figure.text and (counts or _COUNT.search(label or "")):
+                unit = "number"
             if unit == "amount":
                 number = round(number * table.scale.value, 4)
             cells.append([figure.heading, number, unit])
@@ -231,15 +252,49 @@ def release_tables(release: Any, html: str | bytes | None) -> list[dict[str, Any
     return tables
 
 
+def _confirmations(ctx: Context, company: str) -> Callable[[str | None, float, str], Any] | None:
+    """Finds the filing whose tagged figure for the same period is a release's."""
+    try:
+        data = load(ctx, company)
+    except Exception as exc:
+        ctx.check()
+        log.info("No tagged figures to hold %s's releases against: %s", company, exc)
+        return None
+    known: dict[float, list[tuple[date | None, date, date | None]]] = {}
+    for units in data.concepts.values():
+        for by_period in units.values():
+            for (start, end), item in by_period.items():
+                for fact in (item.fact, item.first):
+                    if isinstance(fact.value, (int, float)):
+                        known.setdefault(abs(float(fact.value)), []).append((start, end, fact.filed))
+
+    def find(heading: str | None, value: float, kind: str) -> date | None:
+        # A figure of one or two digits is met by chance: only a longer one proves something.
+        if kind not in ("amount", "per_share") or len(f"{abs(value):.10g}".replace(".", "").strip("0")) < 3:
+            return None
+        said = headings.period_of(heading)
+        if said is None:
+            return None
+        end, days = said
+        filed = [when for start, last, when in known.get(abs(float(value)), ()) if when
+                 and abs((last - end).days) <= 4
+                 and (start is None or days is None or abs((last - start).days - days) <= 12)]
+        return min(filed, default=None)
+
+    return find
+
+
 @method(
     "earnings",
     title="Earnings releases",
-    params=[_COMPANY, _limit(4, 20)],
+    params=[_COMPANY, *_DATES, _limit(4, 20)],
     forms=["8-K"],
     cache=cache.LIST,
 )
-def earnings(ctx: Context, company: str, limit: int) -> dict[str, object]:
-    owner, listed, _ = _docs.company_filings(ctx, company, ["8-K"], limit=400)
+def earnings(ctx: Context, company: str, start_date: str | None, end_date: str | None,
+             limit: int) -> dict[str, object]:
+    owner, listed, _ = _docs.company_filings(
+        ctx, company, ["8-K"], limit=400, start=start_date, end=end_date)
     chosen = [f for f in listed if "2.02" in _items(f)][:limit]
     releases = Dataset(
         "releases", f"{owner['name']}: earnings releases",
@@ -256,13 +311,16 @@ def earnings(ctx: Context, company: str, limit: int) -> dict[str, object]:
             Column("column", "Column"), Column("amount", "Amount", "money"),
             Column("per_share", "Per share", "per_share"),
             Column("shares", "Shares", "shares"), Column("percent", "Percent", "percent"),
+            Column("number", "Number", "float"),
+            Column("confirmed", "Confirmed by", "date"),
             Column("currency", "Currency"), Column("accession", "Accession"),
         ],
         entity=owner,
     )
     if not chosen:
         releases.warn("No 8-K with item 2.02 (results of operations) was found.")
-    for filing, doc in _docs.read_each(ctx, chosen, "release-3", parse_release, releases):
+    confirmed = _confirmations(ctx, company) if chosen else None
+    for filing, doc in _docs.read_each(ctx, chosen, "release-4", parse_release, releases):
         releases.add_row(
             filing.accession_no,
             {"filed": filing.filing_date, "form": filing.form, "exhibit": doc["document"],
@@ -280,19 +338,20 @@ def earnings(ctx: Context, company: str, limit: int) -> dict[str, object]:
                         figures.cleaned("unknown_unit", 1, "share counts left out")
                         continue
                     name = {"per_share": "per_share", "shares": "shares",
-                            "percentage": "percent"}.get(kind, "amount")
+                            "percentage": "percent", "number": "number"}.get(kind, "amount")
                     figures.add_row(
                         f"{filing.accession_no}:{number}:{line}:{column}",
                         {"filed": filing.filing_date,
                          "table": table["title"] or f"Table {number}",
                          "statement": table["statement"], "line": label, "column": heading,
+                         "confirmed": confirmed(heading, value, kind) if confirmed else None,
                          name: value, "currency": table["currency"],
                          "accession": filing.accession_no},
                         src=[src],
                     )
     if figures.rows:
-        figures.warn("Read from the release's layout, not from tagged data: "
-                     "verify against the exhibit before relying on a figure.")
+        figures.warn("Read from the release's layout, not from tagged data. A figure with a date "
+                     "under Confirmed is the same, for the same period, in the report filed then.")
     return datasets(releases=releases, figures=figures)
 
 

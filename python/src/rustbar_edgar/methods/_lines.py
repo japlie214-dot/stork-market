@@ -2,7 +2,8 @@
 
 ``tags`` are tiers: a lower tier is used only for periods no higher tier has.
 Within a tier the concepts are synonyms: the latest filing wins, then the order
-written. Bare names are us-gaap; ``ifrs:`` names are ifrs-full.
+written. Bare names are us-gaap; ``ifrs:`` names are ifrs-full; ``own:`` is what
+``clean.own_lines`` finds under names of the company's own.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ class Line:
 
 
 def full(tag: str) -> str:
+    if tag.startswith("own:"):
+        return tag
     return f"ifrs-full:{tag[5:]}" if tag.startswith("ifrs:") else f"us-gaap:{tag}"
 
 
@@ -233,7 +236,8 @@ CASH_FLOW = (
           "PaymentsToAcquirePropertyPlantAndEquipment PaymentsToAcquireProductiveAssets "
           "ifrs:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
           "ifrs:PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwill"
-          "InvestmentPropertyAndOtherNoncurrentAssets", group="Investing"),
+          "InvestmentPropertyAndOtherNoncurrentAssets",
+          "PaymentsToAcquireOtherProductiveAssets", "own:CapitalExpenditures", group="Investing"),
     _line("acquisitions", "Acquisitions, net of cash",
           "PaymentsToAcquireBusinessesNetOfCashAcquired", group="Investing"),
     _line("purchases_of_investments", "Purchases of investments",
