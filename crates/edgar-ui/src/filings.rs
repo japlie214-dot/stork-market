@@ -3,7 +3,7 @@
 use egui::{ScrollArea, Sense, Ui, UiBuilder, pos2, vec2};
 use rb_edgar::{Dataset, Document};
 use rb_lang::{t, tf};
-use rb_ui::kit::{Button, List, Palette, Segmented, Select, TextField, icons, table, text};
+use rb_ui::kit::{Button, IconButton, List, Palette, Segmented, Select, TextField, calendar, icons, table, text};
 
 use crate::load::{Query, Slot};
 use crate::{EdgarUi, Event, Page, data};
@@ -14,8 +14,6 @@ pub(crate) const FORMS: [&str; 12] =
 #[derive(Default)]
 pub(crate) struct Filters {
     pub form: usize,
-    pub from: String,
-    pub to: String,
     /// The cursors of the pages asked beyond the first.
     pub more: Vec<String>,
 }
@@ -26,18 +24,32 @@ pub(crate) struct Reader {
     pub section: usize,
 }
 
-/// A date the service takes, or nothing while it is being typed.
-fn date(s: &str) -> &str {
-    let s = s.trim();
-    let ok = s.len() == 10 && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok();
-    if ok { s } else { "" }
-}
-
 pub(crate) fn form_options() -> Vec<String> {
     FORMS.iter().map(|f| if f.is_empty() { t("全部表格") } else { (*f).to_owned() }).collect()
 }
 
+/// EDGAR's first filings.
+fn first_day() -> chrono::NaiveDate {
+    chrono::NaiveDate::from_ymd_opt(1993, 1, 1).unwrap_or_default()
+}
+
+/// A report in a list to choose from: "31 Dec 2025 · 10-K, filed 5 Feb 2026".
+fn report_name(d: &Dataset, row: usize) -> String {
+    let field = |key: &str| d.column_index(key).and_then(|c| d.rows[row].cell(c).as_str().map(str::to_owned)).unwrap_or_default();
+    let day = |key: &str| {
+        let s = field(key);
+        chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d").map_or(s, calendar::day_name)
+    };
+    let (form, filed) = (field("form"), day("filed"));
+    if field("period").is_empty() { tf!("%s，%s 提交", form, filed) } else { tf!("截至 %s 的 %s，%s 提交", day("period"), form, filed) }
+}
+
 impl EdgarUi {
+    /// When the filings of a page are from: one choice for all of them.
+    pub(crate) fn when(&mut self, ui: &mut Ui) -> egui::Response {
+        calendar::span_button(ui, "edgar-when", &mut self.span, &t("提交时间"), first_day())
+    }
+
     pub(crate) fn read(&mut self, accession: String, url: Option<String>) {
         self.reader = Some(Reader { accession, url, section: 0 });
     }
@@ -46,8 +58,7 @@ impl EdgarUi {
         Query::new("filings")
             .with("company", self.company.as_str())
             .with("form", FORMS[self.filters.form])
-            .with("start_date", date(&self.filters.from))
-            .with("end_date", date(&self.filters.to))
+            .within(self.span)
             .with("limit", 100)
             .with("cursor", cursor)
     }
@@ -82,11 +93,7 @@ impl EdgarUi {
             let before = self.filters.form;
             ui.add(Select::new(&mut self.filters.form, &options, t("表格类型")).width(130.0));
             changed |= before != self.filters.form;
-            for (value, name) in [(&mut self.filters.from, t("起始日期")), (&mut self.filters.to, t("截止日期"))] {
-                let was = date(value).to_owned();
-                TextField::new(value, name).hint("YYYY-MM-DD").width(116.0).show(ui);
-                changed |= was != date(value);
-            }
+            changed |= self.when(ui).changed();
         });
         if changed {
             self.filters.more.clear();
@@ -152,6 +159,8 @@ impl EdgarUi {
 /// What the notes page is at: the note chosen, and the words looked for.
 #[derive(Default)]
 pub(crate) struct NotesView {
+    /// Which report, the newest first.
+    pub report: usize,
     pub section: usize,
     pub words: String,
     /// The sections with `words` in them, for what was typed and in which answer.
@@ -159,7 +168,7 @@ pub(crate) struct NotesView {
 }
 
 impl EdgarUi {
-    /// The notes to the statements of the newest annual or quarterly report.
+    /// The notes to the statements of an annual or quarterly report, the newest first.
     pub(crate) fn notes_page(&mut self, ui: &mut Ui, k: &Palette) {
         let mut at = self.tab.get(&Page::Notes).copied().unwrap_or(0).min(1);
         let before = at;
@@ -171,11 +180,50 @@ impl EdgarUi {
         self.tab.insert(Page::Notes, at);
         if at != before {
             self.notes.section = 0;
+            self.notes.report = 0;
         }
         ui.add_space(6.0);
-        let query = Query::new("notes")
+        let reports = Query::new("filings")
+            .with("company", self.company.as_str())
+            .with("form", if at == 1 { "10-Q" } else { "10-K,20-F,40-F" })
+            .with("amendments", false)
+            .with("limit", 100);
+        let mut query = Query::new("notes")
             .with("company", self.company.as_str())
             .with("period", if at == 1 { "quarterly" } else { "annual" });
+        // Every report the notes can be read from; until the list is in, the newest.
+        if let Slot::Ready(listed) = self.loader.get(&reports)
+            && let Ok(d) = listed.dataset()
+        {
+            // Notes are tagged since 2009; what came before has none to show.
+            let tagged = |r: &rb_edgar::Row| d.column_index("xbrl").is_none_or(|c| r.cell(c).as_bool() != Some(false));
+            let rows: Vec<usize> = (0..d.rows.len()).filter(|&i| tagged(&d.rows[i])).collect();
+            let names: Vec<String> = rows.iter().map(|&i| report_name(d, i)).collect();
+            if names.len() > 1 {
+                let was = self.notes.report;
+                self.notes.report = was.min(names.len() - 1);
+                ui.horizontal(|ui| {
+                    let older = self.notes.report + 1 < names.len();
+                    if ui.add_enabled(older, IconButton::new(icons::SCROLL_LEFT, t("上一份报告"))).clicked() {
+                        self.notes.report += 1;
+                    }
+                    ui.add(Select::new(&mut self.notes.report, &names, t("哪一份报告")).width(400.0));
+                    if ui.add_enabled(self.notes.report > 0, IconButton::new(icons::SCROLL_RIGHT, t("下一份报告"))).clicked() {
+                        self.notes.report -= 1;
+                    }
+                    ui.label(text::rich(tf!("共 %d 份", names.len()), 12.0, 400, k.muted));
+                });
+                if was != self.notes.report {
+                    self.notes.section = 0;
+                }
+                ui.add_space(6.0);
+                if self.notes.report > 0
+                    && let Some(accession) = d.column_index("accession").and_then(|c| d.rows[rows[self.notes.report]].cell(c).as_str())
+                {
+                    query = query.with("accession", accession);
+                }
+            }
+        }
         let Some(response) = self.answer(ui, k, &query) else { return };
         let Some(document) = response.document() else { return };
         ui.horizontal(|ui| {

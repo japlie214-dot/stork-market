@@ -187,6 +187,8 @@ impl Window {
         let mut m = model(ctx, self.runtime.clone());
         m.sync.adopt = synced;
         m.start();
+        m.sync_history();
+        m.collect_history();
         m.save(); // a password read from the file goes to the vault
         self.app = App::new(m);
         self.app.runtime = Some(self.runtime.clone());
@@ -351,6 +353,10 @@ pub fn run(args: impl Iterator<Item = OsString>) -> anyhow::Result<()> {
                 h.listen(move || window_place::show_window(&ctx));
             }
             m.start();
+            m.sync_history();
+            if shooting.is_none() {
+                m.collect_history();
+            }
             let mut app = App::new(m);
             app.runtime = Some(handle.clone());
             app.settings_ui.offer = offer;

@@ -49,7 +49,16 @@ fn service(method: &str, params: &Value) -> Reply {
         "company" => recorded(include_str!("recorded/company.json")),
         "filings" => recorded(include_str!("recorded/filings.json")),
         "financials" => statement(params),
-        "notes" => Reply::Result(json!({"document": {"title": format!("Notes, {}", params["period"].as_str().unwrap()),
+        "verify" => Reply::Result(json!({"dataset": "verify", "title": "Checked", "columns": [
+            {"key": "period"}, {"key": "line"}, {"key": "shown", "type": "float"}, {"key": "filed", "type": "float"}, {"key": "result"}],
+            "rows": if params["statement"] == "cash_flow" {
+                json!([{"key": "a", "values": ["FY2025", "free_cash_flow", 110, 120, "differs"], "src": []}])
+            } else {
+                json!([{"key": "a", "values": ["FY2025", "revenue", 110, 110, "match"], "src": []},
+                    {"key": "b", "values": ["FY2025", "net_income", 110, 110, "match"], "src": []},
+                    {"key": "c", "values": ["FY2024", "revenue", 100, null, "calculated"], "src": []}])
+            }})),
+        "notes" => Reply::Result(json!({"document": {"title": format!("Notes, {} {}", params["period"].as_str().unwrap(), params["accession"].as_str().unwrap_or("newest")),
             "source": {"form": "10-K", "filed": "2025-10-31", "url": "https://www.sec.gov/notes"},
             "sections": [
                 {"id": "note-1", "title": "Income Taxes", "markdown": "INCOME TAXES\n\nThe rate was 16%."},
@@ -144,6 +153,17 @@ fn a_statement_has_periods_across_and_a_change() {
         if name == "AAPL-statement-annual.csv" && text.contains("110000000"))));
     s.click("Quarterly");
     assert!(s.fake.log.lock().calls.iter().any(|(m, p)| m == "financials" && p["period"] == "quarterly"));
+}
+
+#[test]
+fn a_statement_says_whether_the_filing_agrees() {
+    let s = Screens::open("AAPL", Page::Income);
+    assert!(s.has("✓ Matches the filing: 2 of 2"));
+    let s = Screens::open("AAPL", Page::CashFlow);
+    assert!(s.has("Matches the filing: 0 of 1") && !s.has("✓ Matches the filing: 0 of 1"));
+    // Trailing figures are sums of several filings: there is nothing to hold them against.
+    let s = Screens::open("AAPL", Page::Ratios);
+    assert!(!s.fake.log.lock().calls.iter().any(|(m, _)| m == "verify"));
 }
 
 #[test]
@@ -456,4 +476,57 @@ fn analysts_are_shown_as_yahoos() {
     s.settle();
     s.click("Retry");
     assert!(s.events().contains(&Event::RefreshAnalysts("US:AAPL".into())));
+}
+
+/// Two annual reports, and seventeen years of figures.
+fn long_history(method: &str, params: &Value) -> Reply {
+    match method {
+        "filings" => Reply::Result(json!({"dataset": "filings", "title": "Filings", "columns": [
+            {"key": "accession"}, {"key": "form"}, {"key": "filed", "type": "date"}, {"key": "period", "type": "date"}, {"key": "xbrl", "type": "bool"}],
+            "rows": [{"key": "a", "values": ["0000000001-26-000001", "10-K", "2026-02-05", "2025-12-31", true], "src": []},
+                {"key": "b", "values": ["0000000001-25-000001", "10-K", "2025-02-06", "2024-12-31", true], "src": []},
+                {"key": "c", "values": ["0000000001-05-000001", "10-K", "2005-02-06", "2004-12-31", false], "src": []}]})),
+        "financials" => {
+            let rows: Vec<Value> = (0..17).map(|i| json!({"key": format!("FY{}", 2025 - i), "src": [],
+                "values": [format!("FY{}", 2025 - i), format!("{}-12-31", 2025 - i), 1_000_000 * (100 - i)]})).collect();
+            Reply::Result(json!({"dataset": "statement", "title": "Statement", "currency": "USD", "rows": rows, "columns": [
+                {"key": "period"}, {"key": "period_end", "type": "date"}, {"key": "revenue", "label": "Revenue", "type": "money"}]}))
+        }
+        _ => service(method, params),
+    }
+}
+
+#[test]
+fn an_older_reports_notes_are_a_choice_away() {
+    let mut s = Screens::served("AAPL", Page::Notes, long_history);
+    assert!(s.has("Notes, annual newest") && s.has("2 reports"), "one from before notes were tagged is left out");
+    s.click("Previous report");
+    s.settle();
+    assert!(s.has("Notes, annual 0000000001-25-000001"));
+    s.click("Next report");
+    s.settle();
+    assert!(s.has("Notes, annual newest"));
+}
+
+#[test]
+fn a_year_far_back_is_one_click_away() {
+    let mut s = Screens::served("AAPL", Page::Income, long_history);
+    assert!(s.has("FY2025") && !s.has("FY2010"));
+    s.click("Go to 2010");
+    s.settle();
+    assert!(s.has("FY2010") && !s.has("FY2025"));
+}
+
+#[test]
+fn filings_are_narrowed_by_when_and_the_choice_holds_on_other_pages() {
+    let mut s = Screens::open("AAPL", Page::Filings);
+    s.click("When filed: Any time");
+    s.settle();
+    s.click("Last 12 months");
+    s.settle();
+    let since = |s: &Screens, method: &str| s.fake.log.lock().calls.iter().filter(|(m, p)| m == method && p["start_date"].is_string()).count();
+    assert_eq!(since(&s, "filings"), 1);
+    s.harness.state_mut().0.go(Page::Insiders);
+    s.settle();
+    assert_eq!(since(&s, "insiders"), 1);
 }

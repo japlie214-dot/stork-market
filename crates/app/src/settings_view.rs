@@ -25,7 +25,7 @@ use rb_ui::kit::{Button, Checkbox, Color, Dialog, NumberField, Select, TextField
 
 use crate::app::App;
 
-pub const PAGES: [&str; 11] = ["外观", "K线", "图表", "坐标", "数据源", "缓存管理", "本地接口", "同步", "交易", "快捷键", "关于"];
+pub const PAGES: [&str; 12] = ["外观", "K线", "图表", "坐标", "数据源", "历史数据", "缓存管理", "本地接口", "同步", "交易", "快捷键", "关于"];
 
 /// What the window starts again with.
 #[derive(Debug)]
@@ -75,6 +75,8 @@ pub struct SettingsUi {
     pub reload: Option<Reload>,
     /// What the bar cache holds, as last listed.
     pub klines: SharedKlineView,
+    /// The bars kept for good, as last listed.
+    pub kept: std::sync::Arc<parking_lot::Mutex<Option<Vec<rb_core::bar_history::Kept>>>>,
 }
 
 fn lang_file(app: &App) -> Option<PathBuf> {
@@ -136,6 +138,12 @@ pub fn open(app: &mut App, page: &str) {
     d.before = style;
     d.page = at.unwrap_or(0);
     app.m.refresh_kline_cache(&app.settings_ui.klines);
+    app.m.sync_history();
+    let (history, kept, post) = (app.m.history.clone(), app.settings_ui.kept.clone(), app.m.post());
+    std::thread::spawn(move || {
+        *kept.lock() = Some(history.list());
+        post.post(|_| {});
+    });
     app.m.publish_ui();
 }
 
@@ -619,6 +627,37 @@ fn twelve_section(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// The bars kept for good: whether, and what there is.
+fn history_page(app: &mut App, ui: &mut Ui) {
+    section(ui, "永久保存的历史数据");
+    let mut keep = !app.m.set.no_history;
+    check(ui, &mut keep, "永久保存看过的行情和自选列表的行情");
+    if keep == app.m.set.no_history {
+        app.m.set.no_history = !keep;
+        app.m.sync_history();
+    }
+    note(ui, &t("数据源会丢掉旧数据：Yahoo 的 1 分钟线约留 30 天，5 分钟线 60 天，小时线 2 年。这里保存的从不删除；图表往回拖过数据源的尽头时会接着用。应用打开时，自选列表里的品种每天自动补一次。"));
+    let kept = app.settings_ui.kept.lock().clone();
+    if let Some(kept) = kept {
+        let bytes = kept.iter().map(|k| k.bytes).sum();
+        let bars: usize = kept.iter().map(|k| k.bars).sum();
+        let markets: std::collections::BTreeSet<&str> = kept.iter().map(|k| k.key.symbol.as_str()).collect();
+        ui.label(tf!("%d 个标的，%d 根K线，共 %s", markets.len(), bars, kline_bytes(bytes)));
+        egui::ScrollArea::vertical().id_salt("kept").max_height(180.0).show(ui, |ui| {
+            let day = |ms: i64| chrono::DateTime::from_timestamp_millis(ms).map(|d| rb_ui::kit::calendar::day_name(d.date_naive())).unwrap_or_default();
+            for k in kept.iter() {
+                let size = rb_core::chart::interval_of(&k.key.interval).map_or(k.key.interval.clone(), |iv| iv.name());
+                note(ui, &format!("{}  {size}  {} – {}  ({})", k.key.symbol, day(k.from), day(k.to), k.bars));
+            }
+        });
+    }
+    if ui.add(Button::new(t("打开历史数据文件夹"))).clicked()
+        && let Some(dir) = app.m.file.parent()
+    {
+        app.m.host.open_path(&dir.join("history"));
+    }
+}
+
 /// The bars kept on this computer: how big a file may get, and what is kept.
 fn cache_page(app: &mut App, ui: &mut Ui) {
     let k = theme::palette(ui.ctx());
@@ -975,6 +1014,7 @@ fn settings_dialog(app: &mut App, ctx: &egui::Context) {
                         "图表" => chart_page(app, ui),
                         "坐标" => scales_page(app, ui),
                         "数据源" => data_page(app, ui),
+                        "历史数据" => history_page(app, ui),
                         "缓存管理" => cache_page(app, ui),
                         "本地接口" => api_page(app, ui),
                         "同步" => sync_page(app, ui),

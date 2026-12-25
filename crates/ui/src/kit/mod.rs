@@ -20,6 +20,7 @@ pub use palette::{ChartColors, Ink, Palette, chart_palette, palette_for};
 pub use svg::{Icon, icon};
 pub use widgets::badge::{Tone, badge, status};
 pub use widgets::button::{Button, IconButton, Kind};
+pub use widgets::calendar::{self, Calendar, Span};
 pub use widgets::checkbox::Checkbox;
 pub use widgets::color_picker::ColorPicker;
 pub use widgets::dialog::{Dialog, DialogOutput, footer};

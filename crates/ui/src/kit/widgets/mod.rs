@@ -7,6 +7,7 @@
 
 pub mod badge;
 pub mod button;
+pub mod calendar;
 pub mod checkbox;
 pub mod color_picker;
 pub mod dialog;

@@ -112,6 +112,9 @@ pub struct Settings {
     /// Per data.json, in MiB.
     #[serde(rename = "KlineCacheMB")]
     pub kline_cache_mb: i64,
+    /// Do not keep the bars seen for good.
+    #[serde(rename = "NoHistory", skip_serializing_if = "no")]
+    pub no_history: bool,
     /// Futures' intraday bars in the regular trading hours only (RTH), not
     /// the whole electronic session (ETH).
     #[serde(rename = "FuturesRTH", skip_serializing_if = "no")]

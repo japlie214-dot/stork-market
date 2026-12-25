@@ -396,6 +396,7 @@ impl Model {
 
     pub fn shutdown(&mut self) {
         self.stop_kline_cache = Task::none();
+        self.collecting = Task::none();
         for id in self.all_cell_ids() {
             self.on(id, Model::park);
         }
@@ -548,6 +549,7 @@ impl Model {
         c.older_failed = 0;
         c.reset_pine_history();
         c.pending_fit.clear();
+        c.pending_span = None;
         c.goto_at = 0;
         c.view.offset = home;
         let compares = c.compares.len();
@@ -1248,6 +1250,8 @@ impl Model {
             let (source, kind, profile) = self.kline_profile(sym);
             let key = KlineCacheKey { source, market: kind, symbol: sym.into(), profile, ..Default::default() };
             let ticket = self.klines.ticket(&key.group());
+            self.sync_history();
+            f = self.keeping_feed(f, &key);
             f = self.cached_bar_feed(f, key, root, ticket);
         }
         intraday_feed_of(f, &iv)

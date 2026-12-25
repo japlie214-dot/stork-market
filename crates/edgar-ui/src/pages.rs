@@ -2,7 +2,7 @@
 
 use egui::Ui;
 use rb_lang::{t, tf};
-use rb_ui::kit::{Button, EmptyState, List, Palette, Segmented, Select, TextField, icons, table, tabs, text};
+use rb_ui::kit::{calendar, Button, EmptyState, List, Palette, Segmented, Select, TextField, icons, table, tabs, text};
 
 use crate::filings::{FORMS, form_options};
 use crate::load::Query;
@@ -37,6 +37,17 @@ pub(crate) fn frame_periods(today: chrono::NaiveDate) -> Vec<String> {
     }));
     out
 }
+
+/// The last days of the `n` quarters that ended before `today`, newest first.
+fn quarter_ends(today: chrono::NaiveDate, n: usize) -> Vec<chrono::NaiveDate> {
+    use chrono::{Datelike, Months, NaiveDate};
+    let first = NaiveDate::from_ymd_opt(today.year(), today.month0() / 3 * 3 + 1, 1).unwrap_or(today);
+    let start = |i: usize| first.checked_sub_months(Months::new(3 * i as u32));
+    (0..n).filter_map(|i| start(i)?.pred_opt()).collect()
+}
+
+/// The methods that take a first and a last day.
+const DATED: [&str; 6] = ["earnings", "events", "insiders", "planned_sales", "offerings", "correspondence"];
 
 /// A dataset's tab in the language shown.
 fn table_title(name: &str, title: &str) -> String {
@@ -101,7 +112,17 @@ impl EdgarUi {
             self.tab.insert(self.page, at);
             ui.add_space(4.0);
         }
-        self.result(ui, k, &sources[at].1);
+        let mut query = sources[at].1.clone();
+        if DATED.contains(&query.method) {
+            let was = self.span;
+            ui.horizontal(|ui| self.when(ui));
+            ui.add_space(4.0);
+            query = query.within(self.span);
+            if was != self.span {
+                self.filters.more.clear();
+            }
+        }
+        self.result(ui, k, &query);
     }
 
     /// The tables a request answers with.
@@ -174,8 +195,16 @@ impl EdgarUi {
                 .show(ui);
             return;
         }
-        ui.label(text::rich(tf!("%s 的 13F 持仓", name), 14.0, 600, k.text));
-        self.result(ui, k, &Query::new("institution").with("company", cik));
+        let quarters = quarter_ends(self.today, 48);
+        ui.horizontal(|ui| {
+            ui.label(text::rich(tf!("%s 的 13F 持仓", name), 14.0, 600, k.text));
+            let mut names = vec![t("最新一季")];
+            names.extend(quarters.iter().map(|d| calendar::day_name(*d)));
+            ui.add(Select::new(&mut self.manager_quarter, &names, t("季度末")).width(150.0));
+        });
+        let quarter = self.manager_quarter.checked_sub(1).and_then(|i| quarters.get(i));
+        let quarter = quarter.map(|d| d.to_string()).unwrap_or_default();
+        self.result(ui, k, &Query::new("institution").with("company", cik).with("period", quarter));
     }
 
     pub(crate) fn current_query(&self) -> Query {

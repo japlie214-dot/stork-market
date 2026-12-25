@@ -190,6 +190,8 @@ pub struct Cell {
     /// What waits for the bars: a range of the bottom bar's to fit, by key,
     /// and a time to go to (Unix ms, 0 for none).
     pub pending_fit: String,
+    /// The stretch of time to show once its bars are in, Unix ms.
+    pub pending_span: Option<(i64, i64)>,
     pub goto_at: i64,
     /// The gen whose session 分时 fitted the view to.
     pub iv_fit: u64,
@@ -281,6 +283,7 @@ impl Cell {
             paper_hits: Vec::new(),
             grab: PaperGrab::default(),
             pending_fit: String::new(),
+            pending_span: None,
             goto_at: 0,
             iv_fit: 0,
             iv_ref: 0.0,

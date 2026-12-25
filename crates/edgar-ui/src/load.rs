@@ -29,6 +29,12 @@ impl Query {
         self
     }
 
+    /// Only filings of this stretch of time.
+    pub fn within(self, span: rb_ui::kit::Span) -> Query {
+        let day = |d: Option<chrono::NaiveDate>| d.map(|d| d.to_string()).unwrap_or_default();
+        self.with("start_date", day(span.from)).with("end_date", day(span.to))
+    }
+
     fn key(&self) -> String {
         format!("{} {}", self.method, Value::Object(self.params.0.clone()))
     }

@@ -6,7 +6,7 @@ use rb_edgar::{ColumnType, Dataset};
 use rb_lang::{t, tf};
 use rb_ui::kit::{Button, Checkbox, Column, IconButton, Palette, Segmented, Table, icons, table, text};
 
-use crate::load::Query;
+use crate::load::{Query, Slot};
 use crate::{EdgarUi, Event, Page, chart, data, names, provenance};
 
 const LINE_W: f32 = 250.0;
@@ -70,7 +70,66 @@ impl EdgarUi {
             Page::CashFlow => Query::new("financials").with("statement", "cash_flow"),
             _ => Query::new("financials").with("statement", "income"),
         };
-        query.with("company", self.company.as_str()).with("period", period).with("limit", 40)
+        query.with("company", self.company.as_str()).with("period", period).with("limit", 80)
+    }
+
+    /// What a second reading of the filings themselves says of the figures on screen.
+    fn checked(&mut self, ui: &mut Ui, k: &Palette) {
+        let (statement, period) = match (self.page, self.period) {
+            (Page::Income, 0 | 1) => ("income", self.period),
+            (Page::Balance, 0 | 1) => ("balance", self.period),
+            (Page::CashFlow, 0 | 1) => ("cash_flow", self.period),
+            _ => return,
+        };
+        let query = Query::new("verify")
+            .with("company", self.company.as_str())
+            .with("statement", statement)
+            .with("period", ["annual", "quarterly"][period]);
+        let quiet = |ui: &mut Ui, words: String| ui.label(text::rich(words, 12.0, 400, k.muted));
+        let response = match self.loader.get(&query) {
+            Slot::Loading(_) => {
+                quiet(ui, t("正在与申报原文核对…"));
+                return;
+            }
+            // The statement stands without its proof; why there is none is said on hover.
+            Slot::Failed(error, _) => {
+                quiet(ui, t("未能与申报原文核对")).on_hover_text(error.message);
+                return;
+            }
+            Slot::Ready(response) => response,
+        };
+        let Ok(d) = response.dataset() else { return };
+        let Some(result) = d.column_index("result") else { return };
+        let count = |what: &str| d.rows.iter().filter(|r| r.cell(result).as_str() == Some(what)).count();
+        let (good, bad, worked) = (count("match"), count("differs") + count("absent"), count("calculated"));
+        if good + bad == 0 {
+            return;
+        }
+        let color = if bad == 0 { k.muted } else { k.amber };
+        let mark = if bad == 0 { "✓ " } else { "" };
+        let line = format!("{mark}{}", tf!("与申报原文一致：%d / %d", good, good + bad));
+        ui.label(text::rich(line, 12.0, 400, color)).on_hover_ui(|ui| {
+            ui.set_max_width(420.0);
+            ui.label(t("最近几份申报中的每个数字，都用另一套程序直接从 SEC 原始文件重新读取，再与此页比较。"));
+            for s in &d.sources {
+                let part = |v: &Option<String>| v.clone().unwrap_or_default();
+                ui.label(text::rich(format!("{}  {}", part(&s.form), part(&s.filed)), 12.0, 400, k.muted));
+            }
+            if worked > 0 {
+                ui.label(tf!("另有 %d 个数字由申报数字计算得出，原文中没有。", worked));
+            }
+            let at = |r: &rb_edgar::Row, key: &str| d.column_index(key).map(|c| r.cell(c).clone()).unwrap_or_default();
+            let wrong = d.rows.iter().filter(|r| matches!(r.cell(result).as_str(), Some("differs" | "absent")));
+            for r in wrong.take(12) {
+                let number = |key: &str| at(r, key).as_f64().map_or("—".to_owned(), |v| v.to_string());
+                let period = at(r, "period").as_str().unwrap_or("").to_owned();
+                let name = names::of(d, at(r, "line").as_str().unwrap_or(""));
+                ui.label(format!("✗ {period} {name}: {} ≠ {}", number("shown"), number("filed")));
+            }
+            for warning in d.warnings.iter().take(4) {
+                ui.label(warning.as_str());
+            }
+        });
     }
 
     pub(crate) fn statement(&mut self, ui: &mut Ui, k: &Palette) {
@@ -132,8 +191,34 @@ impl EdgarUi {
                     self.events.push(Event::Copy(tsv(d)));
                 }
                 data::quality(ui, k, &[d]);
+                self.checked(ui, k);
             });
         });
+
+        // Every year there is, those on screen marked: a click goes there.
+        let year = |i: usize| d.rows[i].cell(d.column_index("period_end").unwrap_or(0)).as_str().and_then(|s| s.get(..4)).unwrap_or("").to_owned();
+        let mut years: Vec<(String, usize)> = Vec::new();
+        for i in 0..d.rows.len() {
+            if years.last().is_none_or(|(y, _)| *y != year(i)) {
+                years.push((year(i), i));
+            }
+        }
+        if d.rows.len() > shown && years.len() > 1 {
+            egui::ScrollArea::horizontal().id_salt("years").auto_shrink([false, true]).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (at, (year, first)) in years.iter().enumerate() {
+                        let end = years.get(at + 1).map_or(d.rows.len(), |(_, i)| *i);
+                        let on = *first < periods.end && end > periods.start;
+                        let button = Button::new(year.as_str()).ghost().selected(on).height(24.0).name(tf!("跳到 %s 年", year));
+                        if ui.add(button).clicked() {
+                            self.offset = (*first).min(d.rows.len() - shown);
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                });
+            });
+        }
 
         provenance::left_out(ui, k, d);
 

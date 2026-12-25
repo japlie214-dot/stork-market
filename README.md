@@ -14,7 +14,11 @@ It is a port of [OpenBar](https://github.com/margbug01/OpenBar) (Go, MIT) with E
 - Pine Script indicators and strategies, with an editor
 - Company pages: statements, ratios and a comparison of several companies. Point at a figure to see the
   filing it is from, what it was before a restatement, or why it is blank
-- The notes to a company's statements, with their tables, to read and search
+- A second reading of the statements: the newest filings are read again by separate code, and the page says how
+  many figures match
+- The notes to a company's statements, with their tables, to read and search, back through older reports
+- Bars kept for good: what a chart loads and, once a day while the app is open, the watchlist's, since sources
+  forget them (Yahoo has minutes for a month). Settings › History shows them and switches it off
 - What analysts expect of a US stock, from Yahoo Finance: price targets, ratings, and how forecasts moved
 - Paper trading, by hand or by a strategy
 - A local API and MCP server, for scripts and AI tools
@@ -23,8 +27,12 @@ It is a port of [OpenBar](https://github.com/margbug01/OpenBar) (Go, MIT) with E
 
 - **No trading on real accounts.** The exchange code is in `crates/trading`, but nothing in the app
   connects to it, and a test keeps it so. It has known faults: do not use it for real orders.
-- Statements and notes were compared with the filings themselves for 44 companies, 17 of them foreign.
-  Figures of earnings releases are read from the page's layout: check them before relying on one.
+- Statements were checked against the filings themselves for 64 companies, foreign ones included: every figure
+  found there was the same. The app's own check covers the newest three filings of a table; figures it worked out
+  itself are only marked as calculated.
+- Figures of earnings releases are read from the page's layout: check them before relying on one. The app says
+  so when a later report states the same figure.
+- History is kept only while the app is open. Not kept: options, order flow, news, bars in seconds.
 - Built and used on Windows only. macOS and Linux have never been tried.
 
 ## Run
@@ -54,6 +62,7 @@ still are.
 
 - [docs/edgar-contract.md](docs/edgar-contract.md): what "cleaned" means, rule by rule
 - [docs/app-design.md](docs/app-design.md): how the app is built
+- [docs/pine-compatibility.md](docs/pine-compatibility.md): which Pine Script features work, kept true by a test
 - [python/COVERAGE.md](python/COVERAGE.md): every SEC form and what serves it
 
 ## Test

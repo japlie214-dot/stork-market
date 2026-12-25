@@ -14,7 +14,8 @@ use rb_core::{
 use rb_lang::{t, tf};
 use rb_market as market;
 use rb_ui::kit::{
-    Button, Checkbox, Dialog, Icon, IconButton, MenuItem, TextField, footer, icons, menu, popover, text, theme,
+    Button, Calendar, Checkbox, Dialog, Icon, IconButton, MenuItem, Segmented, Span, TextField, calendar, footer, icons, menu, popover,
+    text, theme,
 };
 
 use crate::{app::App, util};
@@ -858,39 +859,64 @@ fn interval_quick(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// Choosing when: a day to go to, or a stretch of time to fill the chart with.
 fn goto_dialog(app: &mut App, ctx: &egui::Context) {
     if !app.m.goto.open {
         return;
     }
-    let out = Dialog::new("goto", t("转到日期")).width(300.0).show(ctx, |ui| {
-        let field = TextField::new(&mut app.m.goto.text, t("转到日期")).hint("2026-01-31 15:04").width(ui.available_width()).autofocus().show(ui);
+    let first = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap_or_default();
+    let zone = app.m.set.chart.loc();
+    let width = if app.m.goto.mode == 1 { 458.0 } else { calendar::CALENDAR_W + 40.0 };
+    let out = Dialog::new("goto", t("转到日期")).width(width).show(ctx, |ui| {
+        let mode = &mut app.m.goto.mode;
+        Segmented::new(mode, &[&t("某一天"), &t("一段时间")], &t("时间")).width(ui.available_width()).show(ui);
+        ui.add_space(8.0);
+        if *mode == 1 {
+            let mut span = Span::default();
+            let mut presets = calendar::usual_spans(calendar::today());
+            presets.retain(|(_, s)| s.from.is_some());
+            return calendar::span_panel(ui, "goto-span", &mut span, &presets, first).then_some((span, None));
+        }
+        let (clicked, enter) = calendar::day_panel(ui, "goto-day", &mut app.m.goto.text, None, first);
         if !app.m.goto.err.is_empty() {
             let k = theme::palette(ui.ctx());
             ui.label(text::rich(&app.m.goto.err, 12.0, 400, k.down));
         }
-        let mut go = field.submitted;
+        let mut go = enter;
         footer(ui, |_| {}, |ui| go |= ui.add(Button::new(t("确认")).primary()).clicked());
-        go
-    });
-    if out.inner {
-        let text = app.m.goto.text.trim().replace('/', "-");
-        let at = chrono::NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M")
-            .ok()
-            .or_else(|| chrono::NaiveDate::parse_from_str(&text, "%Y-%m-%d").or_else(|_| chrono::NaiveDate::parse_from_str(&text, "%Y%m%d")).ok().map(|d| d.and_time(chrono::NaiveTime::MIN)));
-        match at {
-            Some(at) => {
-                let ms = app.m.set.chart.loc().ms(at);
-                let id = app.m.active_id();
-                if let Some(c) = app.m.cell_mut(id) {
-                    c.goto_at = ms;
-                }
-                app.m.seek_pending();
-                (app.m.goto.open, app.m.goto.err) = (false, String::new());
-            }
-            None => app.m.goto.err = t("日期要写成 2026-12-02，或带上时间 2026-12-02 09:30"),
+        if let Some(day) = clicked {
+            return Some((Span { from: Some(day), to: None }, Some(day.and_time(chrono::NaiveTime::MIN))));
         }
+        if !go {
+            return None;
+        }
+        // The time of day may follow the day.
+        let words = app.m.goto.text.trim();
+        let (day, time) = words.rsplit_once(' ').filter(|(_, time)| time.contains(':')).unwrap_or((words, ""));
+        let time = if time.is_empty() { Some(chrono::NaiveTime::MIN) } else { chrono::NaiveTime::parse_from_str(time, "%H:%M").ok() };
+        let at = calendar::parse_day(day).zip(time).map(|(d, time)| d.and_time(time));
+        if at.is_none() {
+            app.m.goto.err = t("日期要写成 2026-12-02，或带上时间 2026-12-02 09:30");
+        }
+        at.map(|at| (Span::default(), Some(at)))
+    });
+    if let Some((span, day)) = out.inner {
+        match (day, span.from) {
+            (Some(at), _) => app.m.go_to_day(zone.ms(at)),
+            (None, Some(from)) => {
+                let end = span.to.and_then(|d| d.succ_opt()).map(|d| zone.ms(d.and_time(chrono::NaiveTime::MIN)) - 1);
+                app.m.show_span(zone.ms(from.and_time(chrono::NaiveTime::MIN)), end.unwrap_or_else(|| app.m.now()));
+            }
+            _ => {}
+        }
+        (app.m.goto.open, app.m.goto.err) = (false, String::new());
+        app.m.goto.text.clear();
     } else if out.close {
-        app.m.goto.open = false;
+        (app.m.goto.open, app.m.goto.err) = (false, String::new());
+    }
+    if !app.m.goto.open {
+        Calendar::forget(ctx, "goto-day");
+        Calendar::forget(ctx, "goto-span");
     }
 }
 
@@ -908,5 +934,58 @@ fn zone_label(minutes: i64) -> String {
     match off % 60 {
         0 => format!("UTC{sign}{}", off / 60),
         m => format!("UTC{sign}{}:{m:02}", off / 60),
+    }
+}
+
+#[cfg(test)]
+mod when_tests {
+    use crate::testing::Harness;
+    use chrono::Datelike;
+
+    #[test]
+    fn a_day_is_clicked_or_typed() {
+        let mut h = Harness::new();
+        let zone = h.app().m.set.chart.loc();
+        let gone = |h: &Harness| h.app().m.c().map(|c| c.goto_at).unwrap_or_default();
+        // Bars on their way: the day waits for them.
+        let wait = |h: &mut Harness| {
+            if let Some(c) = h.app_mut().m.c_mut() {
+                c.loading = true;
+            }
+        };
+        wait(&mut h);
+        h.app_mut().m.goto.open = true;
+        h.run();
+        h.type_text("5 Mar 2024");
+        // Its month is shown as it is typed: the day beside it is a click away.
+        h.click("2024-03-06");
+        assert!(!h.app().m.goto.open);
+        assert_eq!(zone.at(gone(&h)).date().to_string(), "2024-03-06");
+        wait(&mut h);
+        h.app_mut().m.goto.open = true;
+        h.run();
+        h.type_text("2024-03-05 09:30");
+        h.key(egui::Key::Enter);
+        assert_eq!(zone.at(gone(&h)).to_string(), "2024-03-05 09:30:00");
+        h.app_mut().m.goto.open = true;
+        h.run();
+        h.type_text("5/3/2024");
+        h.key(egui::Key::Enter);
+        assert!(h.app().m.goto.open && !h.app().m.goto.err.is_empty(), "May or March: asked, not guessed");
+    }
+
+    #[test]
+    fn a_year_fills_the_chart() {
+        let mut h = Harness::new();
+        (h.app_mut().m.goto.open, h.app_mut().m.goto.mode) = (true, 1);
+        h.run();
+        let year = chrono::Local::now().year() - 2;
+        h.click(&year.to_string());
+        assert!(!h.app().m.goto.open);
+        let c = h.app().m.c().unwrap();
+        let zone = h.app().m.set.chart.loc();
+        let (from, to) = c.pending_span.unwrap();
+        assert_eq!((zone.at(from).date().to_string(), zone.at(to).date().to_string()), (format!("{year}-01-01"), format!("{year}-12-31")));
+        assert_eq!(c.interval, "1d");
     }
 }

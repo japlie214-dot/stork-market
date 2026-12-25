@@ -31,6 +31,7 @@ use crate::{
     host::{Host, NullHost},
     icons::IconsState,
     indicator::IndState,
+    bar_history::BarHistory,
     kline_cache::KlineCache,
     liqs::LiqsState,
     marketmap::MktState,
@@ -152,6 +153,9 @@ pub struct Model {
     pub icons: IconsState,
     pub klines: KlineCache,
     pub stop_kline_cache: Task,
+    /// Bars kept for good, and the fetching of the watchlist's.
+    pub history: BarHistory,
+    pub collecting: Task,
     /// Binance's markets' prices as the day began, by symbol.
     pub day_opens: HashMap<String, DayOpen>,
     /// US stocks' pre-market and after-hours prices, by symbol.
@@ -279,6 +283,8 @@ impl Model {
             icons: IconsState::default(),
             klines: KlineCache::default(),
             stop_kline_cache: Task::none(),
+            history: BarHistory::default(),
+            collecting: Task::none(),
             day_opens: HashMap::new(),
             ext: HashMap::new(),
             watch_ext: WatchExt::default(),

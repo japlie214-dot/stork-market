@@ -35,7 +35,7 @@ const NAMES: &[(&str, &str)] = &[
     ("code", "代号"), ("action", "行为"), ("shares", "股数"), ("price", "价格"), ("value", "金额"), ("shares_after", "交易后持股"),
     ("issuer", "发行人"), ("class", "类别"), ("weight", "占比"), ("prior_shares", "上季股数"), ("share_change", "增减"),
     ("share_change_percent", "增减幅"), ("status", "状态"), ("holder", "持有人"), ("percent", "持股比例"), ("event", "事件"),
-    ("seller", "出售人"), ("auditor", "审计师"), ("proposal", "议案"), ("amount", "金额"), ("statement", "报表"), ("line", "项目"),
+    ("seller", "出售人"), ("auditor", "审计师"), ("proposal", "议案"), ("amount", "金额"), ("confirmed", "定期报告已证实"), ("number", "数量"), ("statement", "报表"), ("line", "项目"),
     ("rank", "排名"), ("location", "所在地"), ("start", "开始"), ("end", "结束"), ("size", "大小"),
     ("deposits", "存款"),
     ("temporary_equity", "临时权益"),

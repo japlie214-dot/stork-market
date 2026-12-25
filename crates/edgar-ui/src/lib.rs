@@ -163,11 +163,15 @@ pub struct EdgarUi {
     table: HashMap<String, usize>,
     sorts: HashMap<String, Option<rb_ui::kit::Sort>>,
     filters: filings::Filters,
+    /// When the filings listed are from.
+    span: rb_ui::kit::Span,
     reader: Option<filings::Reader>,
     notes: filings::NotesView,
     manager_text: String,
     manager_query: String,
     manager: Option<(String, String)>,
+    /// The quarter of its holdings: 0 the latest filed, then back from now.
+    manager_quarter: usize,
     current_form: usize,
     words_text: String,
     words: String,
@@ -200,11 +204,13 @@ impl EdgarUi {
             table: HashMap::new(),
             sorts: HashMap::new(),
             filters: Default::default(),
+            span: Default::default(),
             reader: None,
             notes: filings::NotesView::default(),
             manager_text: String::new(),
             manager_query: String::new(),
             manager: None,
+            manager_quarter: 0,
             current_form: 0,
             words_text: String::new(),
             words: String::new(),
@@ -237,7 +243,10 @@ impl EdgarUi {
         self.loader.clear();
         self.reader = None;
         self.filters = Default::default();
+        self.span = Default::default();
+        self.notes = Default::default();
         self.manager = None;
+        self.manager_quarter = 0;
         self.manager_query.clear();
         self.sorts.clear();
         self.offset = 0;

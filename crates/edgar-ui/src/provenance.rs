@@ -14,6 +14,7 @@ pub(crate) fn flag_words(flag: &str) -> String {
         "restated" => t("后续文件重述过此数"),
         "derived" => t("由申报数字计算得出"),
         "split_adjusted" => t("已按最新股本拆分调整"),
+        "own_line" => t("取自公司自己命名的科目"),
         "suspect" => t("疑似申报错误"),
         other => other.to_owned(),
     }
@@ -23,6 +24,7 @@ pub(crate) fn flag_words(flag: &str) -> String {
 pub(crate) fn why(d: &Dataset, told: &Told) -> String {
     match told.why.as_deref() {
         Some("never_tagged") => t("公司从未在申报数据中单列此项"),
+        Some("not_on_statement") => t("公司的现金流量表没有单列此项"),
         Some("not_this_period") => t("公司在其他期间报告过此项，本期没有"),
         Some("only_yearly") => t("只有年度数字，无法拆出季度"),
         Some("needs_parts") => {
