@@ -1,0 +1,263 @@
+//@version=6
+indicator("缠论", "Chan", overlay = true, max_lines_count = 500, max_boxes_count = 200, max_labels_count = 500)
+
+biGap = input.int(4, "成笔最少间隔（合并后 K 线）", minval = 3, maxval = 10)
+showFx = input.bool(false, "显示分型")
+showBi = input.bool(true, "显示笔")
+showSeg = input.bool(true, "显示线段")
+showZs = input.bool(true, "显示中枢")
+showBsp = input.bool(true, "显示三类买卖点")
+biColor = input.color(#787B86, "笔颜色")
+segColor = input.color(#2962FF, "线段颜色")
+zsColor = input.color(#FF9800, "中枢颜色")
+buyColor = input.color(#089981, "买点颜色")
+sellColor = input.color(#F23645, "卖点颜色")
+
+// 1. K 线包含处理：有包含关系的相邻 K 线按方向合并，向上取高高、向下取低低。
+var float curH = na
+var float curL = na
+var int curHi = na
+var int curLi = na
+var float preH = na
+var float preL = na
+var int preHi = na
+var int preLi = na
+var float pre2H = na
+var float pre2L = na
+var int mDir = 1
+var int mCount = 0
+
+// 2. 分型：合并后中间一根的高点最高为顶分型，低点最低为底分型。
+int fxType = 0
+float fxPrice = na
+int fxBar = na
+int fxM = na
+bool shifted = false
+
+if na(curH)
+    curH := high
+    curL := low
+    curHi := bar_index
+    curLi := bar_index
+else if (high <= curH and low >= curL) or (high >= curH and low <= curL)
+    if mDir == 1
+        if high >= curH
+            curHi := bar_index
+        if low > curL
+            curLi := bar_index
+        curH := math.max(curH, high)
+        curL := math.max(curL, low)
+    else
+        if high < curH
+            curHi := bar_index
+        if low <= curL
+            curLi := bar_index
+        curH := math.min(curH, high)
+        curL := math.min(curL, low)
+else
+    pre2H := preH
+    pre2L := preL
+    preH := curH
+    preL := curL
+    preHi := curHi
+    preLi := curLi
+    mDir := high > curH ? 1 : -1
+    curH := high
+    curL := low
+    curHi := bar_index
+    curLi := bar_index
+    mCount += 1
+    shifted := true
+    if not na(pre2H)
+        if preH > pre2H and preH > curH
+            fxType := 1
+            fxPrice := preH
+            fxBar := preHi
+        else if preL < pre2L and preL < curL
+            fxType := -1
+            fxPrice := preL
+            fxBar := preLi
+        fxM := mCount - 1
+
+if showFx and fxType != 0
+    label.new(fxBar, fxPrice, "", style = fxType == 1 ? label.style_triangledown : label.style_triangleup, color = fxType == 1 ? sellColor : buyColor, size = size.tiny)
+
+// 3. 笔：顶底分型交替，相隔够远才成笔；同向出现更高的顶或更低的底时，笔延伸过去。
+// 一笔从这段的最高点走到最低点：上一个端点和这个分型之间，合并后的 K 线有更低的
+// 低点（向下笔）或更高的高点，这个分型就还不能成笔。midH、midL 是这之间的最高、最低。
+// 笔破坏：分型越过了最后一笔的起点、又不够成新笔时先记下（kP），最后一笔还算数；
+// 要是没等它成笔，最后一笔就要延伸过它，这时最后一笔才作废，前一笔延伸到它，
+// 从它重新起笔。作废只退一笔，biFixed 之前的端点已经被线段和中枢用过，不再动。
+var float midH = na
+var float midL = na
+var float kP = na
+var int kB = na
+var int kM = na
+var array<int> bT = array.new<int>()
+var array<float> bP = array.new<float>()
+var array<int> bB = array.new<int>()
+var array<int> bM = array.new<int>()
+var array<line> bL = array.new<line>()
+var int biFixed = -1
+bool biNew = false
+bool biUp = false
+
+if fxType != 0
+    n = bP.size()
+    if n == 0
+        bT.push(fxType)
+        bP.push(fxPrice)
+        bB.push(fxBar)
+        bM.push(fxM)
+    else
+        lp = bP.last()
+        further = fxType == 1 ? fxPrice > lp : fxPrice < lp
+        if fxType == bT.last()
+            if further and not na(kP) and n >= 2 and n - 2 > biFixed and (fxType == 1 ? kP < bP.get(n - 2) : kP > bP.get(n - 2)) and (n == 2 or (fxType == 1 ? lp <= bP.get(n - 3) : lp >= bP.get(n - 3)))
+                bT.pop()
+                bP.pop()
+                bB.pop()
+                bM.pop()
+                bP.set(n - 2, kP)
+                bB.set(n - 2, kB)
+                bM.set(n - 2, kM)
+                if showBi
+                    bL.pop().delete()
+                    if n > 2
+                        bL.last().set_xy2(kB, kP)
+                // 没有比 kP 更极端的，也没有比这个分型更极端的：它们在 kP 之后才会成分型。
+                if fxM - kM >= biGap
+                    if showBi
+                        bL.push(line.new(kB, kP, fxBar, fxPrice, color = biColor, width = 1))
+                    bT.push(fxType)
+                    bP.push(fxPrice)
+                    bB.push(fxBar)
+                    bM.push(fxM)
+                    biNew := true
+                    biUp := fxType == 1
+                    biFixed := n - 3
+                else
+                    midH := fxType == 1 ? fxPrice : kP
+                    midL := fxType == 1 ? kP : fxPrice
+                kP := na
+            else if further
+                bP.set(n - 1, fxPrice)
+                bB.set(n - 1, fxBar)
+                bM.set(n - 1, fxM)
+                if showBi and n > 1
+                    bL.last().set_xy2(fxBar, fxPrice)
+                kP := na
+        else if further and fxM - bM.last() >= biGap and (na(midH) or (fxType == 1 ? midH <= fxPrice and midL >= lp : midL >= fxPrice and midH <= lp))
+            if showBi
+                bL.push(line.new(bB.last(), lp, fxBar, fxPrice, color = biColor, width = 1))
+            bT.push(fxType)
+            bP.push(fxPrice)
+            bB.push(fxBar)
+            bM.push(fxM)
+            biNew := true
+            biUp := fxType == 1
+            biFixed := n - 2
+            kP := na
+        else if n >= 2 and (fxType == 1 ? fxPrice > bP.get(n - 2) : fxPrice < bP.get(n - 2)) and (na(kP) or (fxType == 1 ? fxPrice > kP : fxPrice < kP))
+            kP := fxPrice
+            kB := fxBar
+            kM := fxM
+
+if shifted and bP.size() > 0
+    if bM.last() == mCount - 1
+        midH := na
+        midL := na
+    else
+        midH := na(midH) ? preH : math.max(midH, preH)
+        midL := na(midL) ? preL : math.min(midL, preL)
+
+// 新的一笔成立时，倒数第三个端点就不会再动了：线段和中枢只看到它为止的笔。
+nb = bP.size()
+
+// 4. 线段（简化的特征序列）：定下来的笔端点里，一个顶比前后两个顶都高（底同理）
+// 就是线段的转折，转折之间至少三笔。
+var array<int> sT = array.new<int>()
+var array<float> sP = array.new<float>()
+var array<int> sI = array.new<int>()
+var line segLine = na
+bool segUp = false
+bool segDown = false
+
+if biNew and nb >= 7
+    i = nb - 5
+    t = bT.get(i)
+    p = bP.get(i)
+    turn = t == 1 ? p > bP.get(i - 2) and p > bP.get(i + 2) : p < bP.get(i - 2) and p < bP.get(i + 2)
+    if turn
+        sn = sP.size()
+        if sn == 0
+            sT.push(t)
+            sP.push(p)
+            sI.push(i)
+        else
+            further = t == 1 ? p > sP.last() : p < sP.last()
+            if t == sT.last()
+                if further
+                    sP.set(sn - 1, p)
+                    sI.set(sn - 1, i)
+                    if showSeg and sn > 1
+                        segLine.set_xy2(bB.get(i), p)
+            else if further and i - sI.last() >= 3
+                if showSeg
+                    segLine := line.new(bB.get(sI.last()), sP.last(), bB.get(i), p, color = segColor, width = 2)
+                sT.push(t)
+                sP.push(p)
+                sI.push(i)
+                segUp := t == 1
+                segDown := t == -1
+
+// 5. 中枢：连续三笔的重叠区间 [ZD, ZG]，之后的笔与它重叠就延伸；
+// 第一笔完全离开它时中枢结束，这一笔回抽不进中枢就是三类买卖点。
+// 这一笔也是下一个中枢最早的第一笔（zsFrom）：三买之后中枢上移，
+// 上沿取这笔起点的高点。
+var bool zsOn = false
+var float zg = na
+var float zd = na
+var box zsBox = na
+var int zsFrom = 0
+bool zsNew = false
+bool buy3 = false
+bool sell3 = false
+
+if biNew and nb >= 4
+    j = nb - 4
+    hi = math.max(bP.get(j), bP.get(j + 1))
+    lo = math.min(bP.get(j), bP.get(j + 1))
+    if zsOn
+        if lo <= zg and hi >= zd
+            if showZs
+                zsBox.set_right(bB.get(j + 1))
+        else
+            zsOn := false
+            zsFrom := j
+            if bT.get(j + 1) == -1 and lo > zg
+                buy3 := true
+                if showBsp
+                    label.new(bB.get(j + 1), lo, "3B", style = label.style_label_up, color = buyColor, textcolor = color.white, size = size.small)
+            else if bT.get(j + 1) == 1 and hi < zd
+                sell3 := true
+                if showBsp
+                    label.new(bB.get(j + 1), hi, "3S", style = label.style_label_down, color = sellColor, textcolor = color.white, size = size.small)
+    if not zsOn and j - 2 >= zsFrom
+        g = math.min(math.max(bP.get(j - 2), bP.get(j - 1)), math.max(bP.get(j - 1), bP.get(j)), hi)
+        d = math.max(math.min(bP.get(j - 2), bP.get(j - 1)), math.min(bP.get(j - 1), bP.get(j)), lo)
+        if g > d
+            zsOn := true
+            zg := g
+            zd := d
+            zsNew := true
+            if showZs
+                zsBox := box.new(bB.get(j - 2), g, bB.get(j + 1), d, border_color = zsColor, bgcolor = color.new(zsColor, 88))
+
+alertcondition(biNew and biUp, "缠论：向上笔成立")
+alertcondition(biNew and not biUp, "缠论：向下笔成立")
+alertcondition(segUp, "缠论：向上线段结束")
+alertcondition(segDown, "缠论：向下线段结束")
+alertcondition(zsNew, "缠论：新中枢")
+alertcondition(buy3, "缠论：三类买点")
+alertcondition(sell3, "缠论：三类卖点")

@@ -1,0 +1,43 @@
+[package]
+name = "rb-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-net.workspace = true
+rb-lang.workspace = true
+rb-secret.workspace = true
+rb-market.workspace = true
+rb-deriv.workspace = true
+rb-exness.workspace = true
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+rb-trading.workspace = true
+rb-pine.workspace = true
+rb-signalbot.workspace = true
+rb-edgar.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+tokio.workspace = true
+futures-util.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+async-trait.workspace = true
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+getrandom = "0.3"
+form_urlencoded = "1"
+png = "0.18.1"
+sha2 = "0.10"
+url = "2"
+flate2 = "1.1.11"
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+url = "2"
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }

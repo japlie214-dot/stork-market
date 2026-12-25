@@ -1,0 +1,75 @@
+//@version=6
+indicator("聪明钱结构", "SMC", overlay = true, max_lines_count = 200, max_boxes_count = 200, max_labels_count = 200)
+
+swingLen = input.int(5, "摆动周期", minval = 2, maxval = 50)
+showStructure = input.bool(true, "显示 BOS / CHoCH")
+showFVG = input.bool(true, "显示公允价值缺口 (FVG)")
+showOB = input.bool(true, "显示订单块 (OB)")
+bullColor = input.color(#089981, "看涨颜色")
+bearColor = input.color(#F23645, "看跌颜色")
+
+ph = ta.pivothigh(swingLen, swingLen)
+pl = ta.pivotlow(swingLen, swingLen)
+atr = ta.atr(14)
+
+var float lastSH = na
+var int lastSHIdx = na
+var bool shBroken = false
+
+var float lastSL = na
+var int lastSLIdx = na
+var bool slBroken = false
+
+var int trend = 0
+
+if not na(ph)
+    lastSH := ph
+    lastSHIdx := bar_index - swingLen
+    shBroken := false
+
+if not na(pl)
+    lastSL := pl
+    lastSLIdx := bar_index - swingLen
+    slBroken := false
+
+// Bullish Break of Structure (BOS) or Change of Character (CHoCH)
+if not na(lastSH) and not shBroken and close > lastSH
+    bool isCHoCH = trend == -1
+    if showStructure
+        line.new(lastSHIdx, lastSH, bar_index, lastSH, color = bullColor, style = line.style_dashed, width = 1)
+        label.new(int((lastSHIdx + bar_index) / 2), lastSH, isCHoCH ? "CHoCH" : "BOS", color = color.new(bullColor, 100), style = label.style_label_down, textcolor = bullColor, size = size.small)
+    if showOB
+        int maxScan = int(math.min(bar_index - lastSHIdx, 25))
+        maxScan := int(math.min(maxScan, bar_index))
+        if maxScan >= 1
+            for k = 1 to maxScan
+                if close[k] < open[k]
+                    box.new(bar_index - k, high[k], bar_index + 10, low[k], border_color = color.new(bullColor, 40), border_width = 1, bgcolor = color.new(bullColor, 85), text = "OB", text_color = bullColor, text_size = size.tiny, text_halign = text.align_right, text_valign = text.align_center)
+                    break
+    trend := 1
+    shBroken := true
+
+// Bearish Break of Structure (BOS) or Change of Character (CHoCH)
+if not na(lastSL) and not slBroken and close < lastSL
+    bool isCHoCH = trend == 1
+    if showStructure
+        line.new(lastSLIdx, lastSL, bar_index, lastSL, color = bearColor, style = line.style_dashed, width = 1)
+        label.new(int((lastSLIdx + bar_index) / 2), lastSL, isCHoCH ? "CHoCH" : "BOS", color = color.new(bearColor, 100), style = label.style_label_up, textcolor = bearColor, size = size.small)
+    if showOB
+        int maxScan = int(math.min(bar_index - lastSLIdx, 25))
+        maxScan := int(math.min(maxScan, bar_index))
+        if maxScan >= 1
+            for k = 1 to maxScan
+                if close[k] > open[k]
+                    box.new(bar_index - k, high[k], bar_index + 10, low[k], border_color = color.new(bearColor, 40), border_width = 1, bgcolor = color.new(bearColor, 85), text = "OB", text_color = bearColor, text_size = size.tiny, text_halign = text.align_right, text_valign = text.align_center)
+                    break
+    trend := -1
+    slBroken := true
+
+// Fair Value Gaps (3-candle imbalance)
+if showFVG and bar_index >= 2 and not na(atr)
+    float minGap = atr * 0.25
+    if low > high[2] and (low - high[2]) > minGap
+        box.new(bar_index - 2, low, bar_index + 8, high[2], border_color = color.new(bullColor, 65), border_width = 1, bgcolor = color.new(bullColor, 88), text = "FVG", text_color = color.new(bullColor, 20), text_size = size.tiny, text_halign = text.align_right, text_valign = text.align_center)
+    if high < low[2] and (low[2] - high) > minGap
+        box.new(bar_index - 2, low[2], bar_index + 8, high, border_color = color.new(bearColor, 65), border_width = 1, bgcolor = color.new(bearColor, 88), text = "FVG", text_color = color.new(bearColor, 20), text_size = size.tiny, text_halign = text.align_right, text_valign = text.align_center)

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+python/tests/recorded/** binary
+*.png binary
+*.ico binary

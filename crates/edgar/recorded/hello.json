@@ -1,0 +1,2 @@
+{"protocol":1,"edgartools":"6.7.0","python":"3.13.0","methods":[
+{"name":"search_companies","title":"Search companies","params":[{"name":"query","type":"str","required":true,"default":null,"choices":[],"description":"ticker, CIK or part of a name"}],"forms":[]}]}

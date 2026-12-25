@@ -1,0 +1,18 @@
+[package]
+name = "rb-signalbot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-net.workspace = true
+rb-market.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+chrono.workspace = true
+parking_lot.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,17 @@
+{
+"securities": {
+	"columns": ["SECID", "PREVLEGALCLOSEPRICE", "PREVPRICE"], 
+	"data": [
+		["GAZP", 90.11, 89.82],
+		["SBER", 270.02, 270.04],
+		["YDEX", 3175.5, 3176]
+	]
+},
+"marketdata": {
+	"columns": ["SECID", "LAST", "VALTODAY"], 
+	"data": [
+		["GAZP", 90, 748822527],
+		["SBER", 270.76, 1014387279],
+		["YDEX", 3177, 196430559]
+	]
+}}

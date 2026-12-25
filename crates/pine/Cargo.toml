@@ -1,0 +1,14 @@
+[package]
+name = "rb-pine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-lang.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+regex.workspace = true
+rb-market.workspace = true
+tokio.workspace = true
+anyhow.workspace = true

@@ -1,0 +1,39 @@
+//@version=6
+strategy("趋势跟踪策略", "Trend Follow", overlay = true, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 95, commission_type = strategy.commission.percent, commission_value = 0.05, pyramiding = 0)
+fastLen = input.int(10, "快线周期", minval = 2)
+slowLen = input.int(30, "慢线周期", minval = 3)
+trendLen = input.int(100, "趋势线周期", minval = 10)
+atrLen = input.int(14, "ATR 周期", minval = 1)
+riskMult = input.float(4.0, "止损 ATR 倍数", minval = 0.5, step = 0.1)
+rr = input.float(2.0, "盈亏比", minval = 0.5, step = 0.1)
+allowShort = input.bool(true, "允许做空")
+
+fast = ta.ema(close, fastLen)
+slow = ta.ema(close, slowLen)
+trend = ta.ema(close, trendLen)
+atr = ta.atr(atrLen)
+plot(fast, "快线", color = color.blue, linewidth = 2)
+plot(slow, "慢线", color = color.orange, linewidth = 2)
+plot(trend, "趋势线", color = color.gray, linewidth = 1)
+
+bullStack = close > trend and fast > slow and slow > trend and fast > fast[1]
+bearStack = close < trend and fast < slow and slow < trend and fast < fast[1]
+longCond = ta.crossover(fast, slow) and bullStack
+shortCond = ta.crossunder(fast, slow) and bearStack
+
+if longCond
+    strategy.entry("趋势做多", strategy.long)
+if shortCond
+    if allowShort
+        strategy.entry("趋势做空", strategy.short)
+    else
+        strategy.close("趋势做多")
+
+if strategy.position_size > 0
+    sl = strategy.position_avg_price - riskMult * atr
+    tp = strategy.position_avg_price + riskMult * rr * atr
+    strategy.exit("多单保护", "趋势做多", stop = sl, limit = tp)
+if strategy.position_size < 0
+    sl = strategy.position_avg_price + riskMult * atr
+    tp = strategy.position_avg_price - riskMult * rr * atr
+    strategy.exit("空单保护", "趋势做空", stop = sl, limit = tp)

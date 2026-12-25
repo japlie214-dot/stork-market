@@ -1,0 +1,6 @@
+/target
+/outputs
+.venv
+__pycache__
+*.pyc
+/scratch

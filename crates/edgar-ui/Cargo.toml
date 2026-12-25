@@ -1,0 +1,19 @@
+[package]
+name = "rb-edgar-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-ui.workspace = true
+rb-lang.workspace = true
+rb-edgar.workspace = true
+egui = "0.38"
+tokio.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+egui_kittest = "0.38"
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+png = "0.18.1"

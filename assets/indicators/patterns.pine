@@ -1,0 +1,68 @@
+//@version=6
+indicator("K线形态识别", "Patterns", overlay = true, max_labels_count = 250)
+
+showEngulf = input.bool(true, "吞没形态")
+showHammer = input.bool(true, "锤子与流星")
+showDoji = input.bool(true, "十字星")
+showStar = input.bool(true, "启明星与黄昏星")
+bullColor = input.color(#089981, "看涨颜色")
+bearColor = input.color(#F23645, "看跌颜色")
+
+body = math.abs(close - open)
+rng = high - low
+upperWick = high - math.max(open, close)
+lowerWick = math.min(open, close) - low
+avgBody = ta.sma(body, 10)
+low5 = ta.lowest(low, 5)
+high5 = ta.highest(high, 5)
+
+isBull = close > open
+isBear = close < open
+
+bool fired = false
+
+if not na(avgBody) and rng > 0
+    // 3-bar reversal: Morning Star / Evening Star
+    if showStar and bar_index >= 2
+        float body2 = math.abs(close[2] - open[2])
+        float body1 = math.abs(close[1] - open[1])
+        float mid2 = (open[2] + close[2]) / 2.0
+        bool morningStar = close[2] < open[2] and body2 >= avgBody * 0.9 and body1 <= avgBody * 0.5 and body1 < body2 * 0.5 and math.max(open[1], close[1]) <= close[2] + body2 * 0.25 and isBull and body >= avgBody * 0.7 and close > mid2
+        bool eveningStar = close[2] > open[2] and body2 >= avgBody * 0.9 and body1 <= avgBody * 0.5 and body1 < body2 * 0.5 and math.min(open[1], close[1]) >= close[2] - body2 * 0.25 and isBear and body >= avgBody * 0.7 and close < mid2
+        if morningStar
+            label.new(bar_index, low, "M.Star", yloc = yloc.belowbar, style = label.style_label_up, color = bullColor, textcolor = color.white, size = size.tiny)
+            fired := true
+        else if eveningStar
+            label.new(bar_index, high, "E.Star", yloc = yloc.abovebar, style = label.style_label_down, color = bearColor, textcolor = color.white, size = size.tiny)
+            fired := true
+
+    // 2-bar reversal: Bullish / Bearish Engulfing
+    if not fired and showEngulf and bar_index >= 1
+        float prevBody = math.abs(close[1] - open[1])
+        bool bullEngulf = isBull and close[1] < open[1] and prevBody >= avgBody * 0.25 and body >= avgBody * 1.0 and open <= close[1] and close >= open[1] and body >= prevBody * 1.2
+        bool bearEngulf = isBear and close[1] > open[1] and prevBody >= avgBody * 0.25 and body >= avgBody * 1.0 and open >= close[1] and close <= open[1] and body >= prevBody * 1.2
+        if bullEngulf
+            label.new(bar_index, low, "Engulf", yloc = yloc.belowbar, style = label.style_label_up, color = bullColor, textcolor = color.white, size = size.tiny)
+            fired := true
+        else if bearEngulf
+            label.new(bar_index, high, "Engulf", yloc = yloc.abovebar, style = label.style_label_down, color = bearColor, textcolor = color.white, size = size.tiny)
+            fired := true
+
+    // 1-bar rejection: Hammer / Shooting Star
+    if not fired and showHammer
+        bool downTrend = low <= low5 or (bar_index >= 3 and close[1] < close[3])
+        bool upTrend = high >= high5 or (bar_index >= 3 and close[1] > close[3])
+        bool isHammer = body > rng * 0.1 and lowerWick >= body * 2.0 and lowerWick >= rng * 0.55 and upperWick <= body * 0.5 and rng >= avgBody * 0.9 and downTrend
+        bool isStar = body > rng * 0.1 and upperWick >= body * 2.0 and upperWick >= rng * 0.55 and lowerWick <= body * 0.5 and rng >= avgBody * 0.9 and upTrend
+        if isHammer
+            label.new(bar_index, low, "Hammer", yloc = yloc.belowbar, style = label.style_label_up, color = bullColor, textcolor = color.white, size = size.tiny)
+            fired := true
+        else if isStar
+            label.new(bar_index, high, "Star", yloc = yloc.abovebar, style = label.style_label_down, color = bearColor, textcolor = color.white, size = size.tiny)
+            fired := true
+
+    // 1-bar indecision: Doji (only when no stronger pattern fired)
+    if not fired and showDoji
+        if body <= rng * 0.08 and rng >= avgBody * 1.0
+            label.new(bar_index, high, "Doji", yloc = yloc.abovebar, style = label.style_label_down, color = #787B86, textcolor = color.white, size = size.tiny)
+            fired := true

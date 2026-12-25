@@ -1,0 +1,77 @@
+//@version=6
+indicator("线性回归通道", "LinReg", overlay = true, max_lines_count = 10, max_labels_count = 10)
+
+src = input.source(close, "源")
+length = input.int(100, "周期", minval = 10, maxval = 500)
+mult = input.float(2.0, "标准差倍数", minval = 0.5, maxval = 5.0, step = 0.5)
+showLiveChannel = input.bool(true, "显示回归直通道")
+
+// Rolling linear regression midline and exact OLS residual standard deviation
+mid = ta.linreg(src, length, 0)
+sd = ta.stdev(src, length)
+corr = ta.correlation(src, bar_index, length)
+dev = na(sd) ? na : sd == 0 ? 0.0 : sd * math.sqrt(math.max(0.0, 1.0 - nz(corr) * nz(corr)))
+upper = mid + mult * dev
+lower = mid - mult * dev
+
+plot(mid, "中轨", color = color.new(#2962FF, 35), linewidth = 1)
+pUp = plot(upper, "上轨", color = color.new(#F23645, 55), linewidth = 1)
+pDn = plot(lower, "下轨", color = color.new(#089981, 55), linewidth = 1)
+fill(pUp, pDn, color = color.rgb(41, 98, 255, 94), title = "背景")
+
+// Straight OLS channel over the latest `length` bars with Pearson R² badge
+var line regMid = na
+var line regUp = na
+var line regDn = na
+var linefill regFill = na
+var label regLbl = na
+
+if barstate.islast and showLiveChannel and bar_index >= length - 1
+    line.delete(regMid)
+    line.delete(regUp)
+    line.delete(regDn)
+    linefill.delete(regFill)
+    label.delete(regLbl)
+
+    float sx = 0.0
+    float sy = 0.0
+    float sxx = 0.0
+    float sxy = 0.0
+    for k = 0 to length - 1
+        float x = length - 1 - k
+        float y = src[k]
+        sx += x
+        sy += y
+        sxx += x * x
+        sxy += x * y
+
+    float fn = float(length)
+    float denom = fn * sxx - sx * sx
+    float slope = denom != 0 ? (fn * sxy - sx * sy) / denom : 0.0
+    float intercept = (sy - slope * sx) / fn
+    float meanY = sy / fn
+
+    float ssRes = 0.0
+    float ssTot = 0.0
+    for k = 0 to length - 1
+        float x = length - 1 - k
+        float y = src[k]
+        float err = y - (intercept + slope * x)
+        float dy = y - meanY
+        ssRes += err * err
+        ssTot += dy * dy
+
+    float resDev = math.sqrt(ssRes / fn)
+    float r2 = ssTot > 0 ? math.max(0.0, math.min(1.0, 1.0 - ssRes / ssTot)) : 0.0
+
+    int x1 = bar_index - length + 1
+    int x2 = bar_index
+    float y1 = intercept
+    float y2 = intercept + slope * (fn - 1)
+    float band = mult * resDev
+
+    regMid := line.new(x1, y1, x2, y2, color = #2962FF, width = 2)
+    regUp := line.new(x1, y1 + band, x2, y2 + band, color = #F23645, width = 1)
+    regDn := line.new(x1, y1 - band, x2, y2 - band, color = #089981, width = 1)
+    regFill := linefill.new(regUp, regDn, color = color.rgb(41, 98, 255, 88))
+    regLbl := label.new(x2, y2 + band, "R² = " + str.tostring(math.round(r2, 2)), style = label.style_label_left, color = color.new(#2962FF, 15), textcolor = color.white, size = size.small)

@@ -1,0 +1,18 @@
+{"schema":1,"dataset":"income_statement","title":"Income statement",
+"entity":{"cik":"0000320193","name":"Apple Inc.","tickers":["AAPL"],"exchanges":["Nasdaq"]},
+"currency":"USD",
+"columns":[
+{"key":"revenue","label":"Revenue","type":"money","unit":"USD","group":"Income","description":null},
+{"key":"net_income","label":"Net income","type":"money","unit":"USD","group":"Income","description":null},
+{"key":"eps_diluted","label":"EPS, diluted","type":"per_share","unit":"USD/shares","group":"Per share","description":null},
+{"key":"net_margin","label":"Net margin","type":"percent","unit":null,"group":"Ratios","description":null}],
+"rows":[
+{"key":"FY2025","values":[416161000000,112010000000,7.46,0.2692],"src":[0],"flags":{}},
+{"key":"FY2024","values":[391035000000,93736000000,6.08,0.2397],"src":[1],"flags":{"revenue":["restated"]}},
+{"key":"FY2023","values":[383285000000,96995000000,null,0.2531],"src":[1],"flags":{}}],
+"sources":[
+{"accession":"0000320193-25-000079","form":"10-K","filed":"2025-10-31","period":"2025-09-27","url":"https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/"},
+{"accession":"0000320193-24-000123","form":"10-K","filed":"2024-11-01","period":"2024-09-28","url":null}],
+"cleaning":[{"rule":"dedupe","count":118,"detail":"repeated facts"}],
+"checks":[{"name":"net margin = net income / revenue","row":"FY2025","ok":true,"difference":0}],
+"warnings":[],"next":null}

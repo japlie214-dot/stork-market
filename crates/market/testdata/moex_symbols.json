@@ -1,0 +1,8 @@
+{
+"securities": {
+	"columns": ["SECID", "LATNAME", "MINSTEP"], 
+	"data": [
+		["SBER", "Sberbank", 0.01],
+		["YDEX", "YANDEX", 0.5]
+	]
+}}

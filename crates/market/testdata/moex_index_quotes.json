@@ -1,0 +1,8 @@
+{
+"marketdata": {
+	"columns": ["SECID", "CURRENTVALUE", "PREV_DAY_CLOSE", "VALTODAY"], 
+	"data": [
+		["IMOEX", 2175.28, 2176.56, 484185849.00],
+		["RTSI", 821.2, 821.69, 484185826.00]
+	]
+}}

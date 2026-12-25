@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/atsncw" xmlns:com="http://www.sec.gov/edgar/common" xmlns:ats="http://www.sec.gov/edgar/atsncommon">
+  <headerData>
+    <submissionType>ATS-N-W</submissionType>
+    <accessionNumber>0000019617-24-000662</accessionNumber>
+    <filerInfo>
+      <liveTestFlag>LIVE</liveTestFlag>
+      <filer>
+        <filerCredentials>
+          <com:cik>0000782124</com:cik>
+          <com:ccc>XXXXXXXX</com:ccc>
+        </filerCredentials>
+        <MPID>JPBX</MPID>
+        <NMSStockATSName>JPB-X</NMSStockATSName>
+      </filer>
+      <contact>
+        <ats:contactName>Mahlet Ayalew</ats:contactName>
+        <ats:contactPhoneNumber>212-648-2298</ats:contactPhoneNumber>
+        <ats:contactEmailAddress>mahlet.ayalew@jpmchase.com</ats:contactEmailAddress>
+      </contact>
+      <flags>
+        <ats:overrideInternetFlag>false</ats:overrideInternetFlag>
+        <ats:confirmingCopyFlag>false</ats:confirmingCopyFlag>
+      </flags>
+    </filerInfo>
+  </headerData>
+  <formData>
+
+  </formData>
+</edgarSubmission>

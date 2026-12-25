@@ -1,0 +1,31 @@
+[package]
+name = "rb-exness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# The offline stub of the Trader API, for other crates' tests.
+test-util = []
+
+[dependencies]
+rb-lang.workspace = true
+rb-net.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+base64.workspace = true
+hex.workspace = true
+sha2 = "0.10"
+getrandom = "0.3"
+pem = "4"
+url.workspace = true
+async-trait.workspace = true
+parking_lot.workspace = true
+ed25519-dalek = { version = "3", features = ["pkcs8"] }
+
+[dev-dependencies]
+rb-exness = { path = ".", features = ["test-util"] }
+tokio.workspace = true

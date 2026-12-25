@@ -1,0 +1,46 @@
+[package]
+name = "rustbar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rb-edgar-ui.workspace = true
+rb-signalbot.workspace = true
+rb-pine.workspace = true
+rb-market.workspace = true
+rb-secret.workspace = true
+rb-core.workspace = true
+rb-ui.workspace = true
+rb-net.workspace = true
+rb-lang.workspace = true
+rb-deriv.workspace = true
+rb-exness.workspace = true
+rb-trading.workspace = true
+rb-edgar.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+parking_lot.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+egui = "0.38"
+arboard = "3.7.0"
+rfd = "0.18.0"
+trash = "5.4.2"
+open = "5.4.5"
+notify-rust = "4.19.1"
+png = "0.18.1"
+sys-locale = "0.3.2"
+
+[dev-dependencies]
+base64.workspace = true
+egui_kittest = "0.38"
+flate2 = "1.1.11"
+tempfile.workspace = true
+
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
