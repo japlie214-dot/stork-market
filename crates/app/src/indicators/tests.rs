@@ -882,7 +882,14 @@ fn a_pane_drags_zooms_and_resets() {
 /// TestTimeAxisUnderThePanes
 #[test]
 fn the_time_axis_stays_under_the_panes() {
-    let h = built_in(&["macd", "rsi"]);
+    let mut m = Model::test();
+    m.c_mut().unwrap().indicators.clear();
+    m.add_indicator("macd").unwrap();
+    m.add_indicator("rsi").unwrap();
+    // The label looked for exists only half an hour off UTC, so the zone is
+    // the chart's own and not that of the computer running the test.
+    m.set.chart.zone = "Asia/Kolkata".into();
+    let h = Harness::with(m);
     let f = frame(&h);
     let last = &f.panes[1];
     let under = f.rect.min.y + last.y + last.h;

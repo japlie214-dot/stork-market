@@ -403,7 +403,7 @@ build on each other.
 | `src/util.rs` | 64 | Small things the screens share: colors and how prices read |
 | `src/watch.rs` | 997 | The watchlist, right of the charts or in a band under them, and the symbol search |
 | `src/window_place.rs` | 195 | What main.go has MyGo do for the window: its place kept between runs (StateKey) and one instance, a second start raising the first |
-| files of tests only | 8407 | |
+| files of tests only | 8414 | |
 
 ## crates/signalbot: alerts sent to Telegram and others
 

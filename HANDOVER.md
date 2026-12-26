@@ -9,7 +9,7 @@ to keep, what to write anew, and in which order.
 ## State
 
 - Everything asked for so far is built. The last addition is Tools › Range & risk, Stablecoins and What rupiah buys.
-- Tests, 25 December: Rust 1,508 passed, 0 failed; Python 522 passed, 4 skipped. All of them run offline.
+- Tests, 25 and 26 December: Rust 1,509 passed, 0 failed; Python 522 passed, 4 skipped. All of them run offline.
 - Statements were read a second time by separate code for 64 companies, about 23,400 figures: none differed.
 - Made and used on Windows. No installer, no updater and no release on GitHub.
 - `.github/workflows/ubuntu.yml` builds and tests it on Ubuntu after each push.
@@ -66,6 +66,8 @@ it needs at least:
   Settings › Data source. Never put one in the code, a test or a commit, and never invent one.
 - **Text.** Screen text is keyed by its Chinese original: `t("设置")`, or `tf!("%d分", n)` with Go's `%` rules. Every
   new one needs its English in `crates/lang/src/en*.rs`; a test fails without it.
+- **Time zones in tests.** The computer's own zone must not matter. One test passed only because the
+  computer was on Indian time, and failed the day it was not. Set `set.chart.zone` in a test that reads times.
 - **Network.** Only through `rb_net::Http`, passed in, so that tests can replace it. No test may reach a real host;
   a live check is `#[ignore]`d and its name starts with `live_`.
 - **Locks.** `parking_lot` locks cannot be taken twice by one thread: the app freezes. `set_collected` in
