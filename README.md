@@ -36,7 +36,8 @@ It is a port of [OpenBar](https://github.com/margbug01/OpenBar) (Go, MIT) with E
 - Figures of earnings releases are read from the page's layout: check them before relying on one. The app says
   so when a later report states the same figure.
 - History is kept only while the app is open. Not kept: options, order flow, news, bars in seconds.
-- Built and used on Windows only. macOS and Linux have never been tried.
+- Made and used on Windows. Nobody has used it on Linux or macOS yet. This version is the reference for a
+  rewrite on Ubuntu: see [docs/ubuntu.md](docs/ubuntu.md).
 
 ## Run
 
@@ -63,6 +64,7 @@ still are.
 | `crates/market`, `pine`, `trading`, … | feeds, Pine Script, exchange accounts |
 | `crates/edgar`, `python/` | the client and the EDGAR service |
 
+- [HANDOVER.md](HANDOVER.md): where the project stands, what is left, and what is not obvious
 - [docs/edgar-contract.md](docs/edgar-contract.md): what "cleaned" means, rule by rule
 - [docs/app-design.md](docs/app-design.md): how the app is built
 - [docs/pine-compatibility.md](docs/pine-compatibility.md): which Pine Script features work, kept true by a test

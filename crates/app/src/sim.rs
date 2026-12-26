@@ -3,7 +3,6 @@
 //! Play money only: nothing here sends a real order.
 //!
 //! The frame calls every `pub fn` here.
-// PORT-GAP: the strategy tester (strategy_view.go) is not ported.
 
 use std::{collections::HashMap, time::Duration};
 
