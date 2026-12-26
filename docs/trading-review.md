@@ -9,7 +9,7 @@ Date: 2026-12-25. Review only: no source file was changed and no exchange was ca
 - Ranked by possible loss, largest first.
 - **Confirmed: reading** means the code path was traced by eye. No finding was confirmed by a test. Proving most of them needs new tests, which a review may not add. The existing test run was started and stopped before it produced output.
 - **Exchange assumption** marks a finding that also depends on how an exchange behaves. That behaviour comes from knowledge of the exchange's API documentation and was not checked against the exchange. Check it before fixing.
-- Rust paths are under `C:\Projects\RustBar\crates\`; Go paths under `C:\Projects\OpenBar\work\`.
+- Rust paths are under `crates/`; Go paths under OpenBar's `work/`.
 - The Rust app layer does not send orders yet (`core/src/real_trading.rs` has empty hooks), so "Go app" sequences show what happens if it is ported as written.
 
 ## Findings

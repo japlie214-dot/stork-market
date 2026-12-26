@@ -1,6 +1,6 @@
 # Parity checkpoint, 25 Dec 2026 09:01 IST
 
-`outputs/Stork Market.exe` (09:45, renamed from RustBar, published at github.com/japlie214-dot/stork-market; 1,457 tests pass, 0 fail, 21 ignored; Python suite green) is the last checked build; its source is `scratch/good/source-0818.tgz`, the build before it `scratch/good/RustBar-previous.exe`. Commit a5e6d2d is pushed. OpenBar's folder is read only and unchanged. No live orders: `crates/trading` is not connected.
+`outputs/Stork Market.exe` (09:45, renamed from RustBar, published on GitHub; 1,457 tests pass, 0 fail, 21 ignored; Python suite green) is the last checked build; its source is `scratch/good/source-0818.tgz`, the build before it `scratch/good/RustBar-previous.exe`. Commit a5e6d2d is pushed. OpenBar's folder is read only and unchanged. No live orders: `crates/trading` is not connected.
 
 | Area | State |
 | --- | --- |

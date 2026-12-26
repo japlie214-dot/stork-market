@@ -1,7 +1,7 @@
 # Porting OpenBar (Go) to RustBar (Rust + Python)
 
-Source of truth: `C:\Projects\OpenBar\work` (Go, read only: never write there,
-never run git commands that change it). The port lives in `C:\Projects\RustBar`.
+Source of truth: OpenBar's `work/` folder (Go, read only: never write there,
+never run git commands that change it). The port lives in this repository.
 There is no Go compiler on this machine; the Go tests are the specification.
 
 ## What "ported" means
@@ -68,4 +68,4 @@ module or `crates/x/tests/`.
 - Add dependencies only if needed: `cargo add -p <crate> <dep>`, small and
   well known ones. Read a crate's real API in `~/.cargo/registry/src` instead of
   guessing; versions here are newer than you may remember.
-- Do not commit, push, publish, or write outside `C:\Projects\RustBar` and temp.
+- Do not commit, push, publish, or write outside this repository and temp.

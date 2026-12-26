@@ -95,7 +95,7 @@ Tests that write files need `TEMP` to be a folder they may write to. If the disk
 
 ## Older working notes
 
-Written while the port was made, and kept as they were. Where they differ from this page, this page is newer.
+Written while the port was made. Where they differ from this page, this page is newer.
 
 - [docs/trading-review.md](docs/trading-review.md): every fault found in the order code, with where and what follows
 - [docs/parity-status.md](docs/parity-status.md): which parts were tried in the real app, and how
