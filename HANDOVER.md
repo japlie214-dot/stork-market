@@ -47,7 +47,7 @@ Most useful first.
 
 ### Real trading: do not connect it yet
 `crates/trading` holds exchange code that nothing in the app uses, and `crates/core/tests/no_real_orders.rs` fails
-if that changes. A review found faults in it that can lose money, and most are still open. Before it is connected
+if that changes. [A review](docs/trading-review.md) found faults in it that can lose money, and most are still open. Before it is connected
 it needs at least:
 
 1. Every reported fault repaired, with a test
@@ -93,8 +93,13 @@ closes. Clicks count in window points: pixels of the picture divided by the scre
 Tests that write files need `TEMP` to be a folder they may write to. If the disk or the time is short,
 `cargo test -p rb-edgar-ui -p rb-ui -p rb-lang` is the quick part.
 
-## Only on the first author's computer
+## Older working notes
 
-Git leaves these out: working notes on the port and the full trading review (`PORTING.md`,
-`docs/parity-status.md`, `docs/trading-review.md`), the helper scripts in `scratch/`, and the built program in
-`outputs/`. Nothing in the project needs them to build or to pass its tests.
+Written while the port was made, and kept as they were. Where they differ from this page, this page is newer.
+
+- [docs/trading-review.md](docs/trading-review.md): every fault found in the order code, with where and what follows
+- [docs/parity-status.md](docs/parity-status.md): which parts were tried in the real app, and how
+- [PORTING.md](PORTING.md): how the Go code was turned into Rust
+
+Git leaves out the helper scripts in `scratch/` and the built program in `outputs/`. Some notes name them. Nothing in
+the project needs them to build or to pass its tests.
