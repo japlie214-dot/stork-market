@@ -1,0 +1,57 @@
+# Builds and tests on Ubuntu, and takes a picture of the window there.
+name: Ubuntu
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ubuntu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh linux/deps.sh
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test --workspace --no-fail-fast
+
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh linux/deps.sh
+      - run: sudo apt-get install -y -qq xvfb
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build -p rustbar
+      - name: Picture of the window
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          RUSTBAR_HOME: ${{ runner.temp }}/home
+          RUSTBAR_EDGAR_DIR: ${{ runner.temp }}/edgar
+        run: |
+          mkdir -p "$RUSTBAR_HOME" "$RUSTBAR_EDGAR_DIR"
+          echo '{"Charts":[{"Symbol":"US:NVDA","Interval":"1d"}],"Watch":["US:NVDA"]}' > "$RUSTBAR_HOME/settings.json"
+          timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" target/debug/rustbar --shot window.png 1400 860 40
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: window
+          path: window.png
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --compile-bytecode
+        working-directory: python
+      - run: uv run pytest -q
+        working-directory: python
