@@ -388,7 +388,7 @@ build on each other.
 | `src/objtree.rs` | 246 | objtree.go: the object tree, as TradingView's: what is on the chart, by kind |
 | `src/outlook.rs` | 470 | Range and risk: where a price stands in its own past, how far it may move, and how often it really did (rb_core::outlook) |
 | `src/replay_report.rs` | 428 | replay_trade.go's paperReportDialog: the paper account's report, its numbers, its equity curve and its trades; the replay's while replaying, else the live one's |
-| `src/run.rs` | 403 | Opening the window (main.go): the settings, the runtime, the host and the frame loop |
+| `src/run.rs` | 407 | Opening the window (main.go): the settings, the runtime, the host and the frame loop |
 | `src/rupiah.rs` | 172 | What rupiah buys the most of now (rb_core::rupiah) |
 | `src/screener.rs` | 156 | The technical screener's window (screener.go) |
 | `src/settings_view.rs` | 1677 | The settings dialog (settings_view.go), the chart's picture and CSV (topbar.go, agent_api.go), and taking over another setup: OpenBar's on the first run, or an exported file |

@@ -12,7 +12,8 @@ to keep, what to write anew, and in which order.
 - Tests, 25 and 26 December: Rust 1,509 passed, 0 failed; Python 522 passed, 4 skipped. All of them run offline.
 - Statements were read a second time by separate code for 64 companies, about 23,400 figures: none differed.
 - Made and used on Windows. No installer, no updater and no release on GitHub.
-- `.github/workflows/ubuntu.yml` builds and tests it on Ubuntu after each push.
+- On Ubuntu it builds, and all tests passed at the first try: Rust 1,507, Python the same as on Windows.
+  `.github/workflows/ubuntu.yml` does that after each push. Nobody has used it on a Linux desktop yet.
 
 ## Left to do
 

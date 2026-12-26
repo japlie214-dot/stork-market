@@ -423,7 +423,7 @@ Layouts have no file of their own. They are `Workspaces` inside the settings.
 - Opening it replaces the active chart's market, size, type and indicators. It adds drawings and notes. An existing script of the same name is kept.
 
 ### First-run copy from OpenBar (`import_openbar.rs`)
-Offered when RustBar has no `settings.json`. Copies the settings and `indicators/*.pine`. It drops `TqPass, TqPassIn, Oanda, LocalAPI, LocalAPIKey, AIScripts, SyncDir, SyncAt, AutoTrade, TradeNotify` and `TwelveData.Key`.
+Offered when Stork Market has no `settings.json`. Copies the settings and `indicators/*.pine`. It drops `TqPass, TqPassIn, Oanda, LocalAPI, LocalAPIKey, AIScripts, SyncDir, SyncAt, AutoTrade, TradeNotify` and `TwelveData.Key`.
 
 ### CSV
 | What | Source | Header and rules |

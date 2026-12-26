@@ -68,6 +68,8 @@ They describe the behaviour better than any page does, and they all run offline.
 
 - **Wayland** does not let a program place its own window, bring itself to the front, or read the pointer outside
   its windows. The app remembers its place and calls itself forward when started twice: plan for both to do nothing.
+- **Windows off the screen are not drawn.** `--shot` used to hide its window that way and waited for ever on
+  Linux; there it now shows the window while it takes the picture.
 - **Title bar.** The app draws its own, with its own buttons and resize edges (`crates/ui/src/kit/window.rs`). On
   GNOME a system title bar is less work.
 - **Fonts.** Widths were tuned to Segoe UI. Noto Sans is close, DejaVu Sans is wider and cuts labels off.

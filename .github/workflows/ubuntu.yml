@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sh linux/deps.sh
-      - run: sudo apt-get install -y -qq xvfb
+      - run: sudo apt-get install -y -qq xvfb imagemagick
       - run: rustup toolchain install stable --profile minimal
       - run: cargo build -p rustbar
       - name: Picture of the window
@@ -38,12 +38,17 @@ jobs:
         run: |
           mkdir -p "$RUSTBAR_HOME" "$RUSTBAR_EDGAR_DIR"
           echo '{"Charts":[{"Symbol":"US:NVDA","Interval":"1d"}],"Watch":["US:NVDA"]}' > "$RUSTBAR_HOME/settings.json"
-          timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" target/debug/rustbar --shot window.png 1400 860 40
+          Xvfb :7 -screen 0 1600x1000x24 & sleep 2
+          export DISPLAY=:7
+          (sleep 30; import -window root screen.png) &
+          timeout 100 target/debug/rustbar --shot window.png 1400 860 40
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with:
           name: window
-          path: window.png
+          path: |
+            window.png
+            screen.png
 
   python:
     runs-on: ubuntu-latest
