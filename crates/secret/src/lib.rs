@@ -50,9 +50,10 @@ pub trait Store: Send + Sync {
     fn is_os_protected(&self) -> bool;
 }
 
-/// The service every OS store files OpenBar's secrets under.
+/// The service every OS store files the secrets under. Not OpenBar's name: its
+/// keys are the same, and one program would overwrite and delete the other's.
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
-const SERVICE: &str = "OpenBar";
+const SERVICE: &str = "RustBar";
 
 fn check_key(key: &str) -> Result<()> {
     let ok = (1..=200).contains(&key.len())
@@ -208,6 +209,11 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::*;
+
+    #[test]
+    fn openbars_secrets_are_filed_under_another_name() {
+        assert_ne!(SERVICE, "OpenBar");
+    }
 
     #[derive(Default)]
     struct Counted {
